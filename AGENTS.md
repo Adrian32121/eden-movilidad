@@ -1,4 +1,4 @@
-# Organización de Ingeniería, Gobernanza Multiagente y Asignación de Skills — Eden Movilidad
+﻿# Organización de Ingeniería, Gobernanza Multiagente y Asignación de Skills — Eden Movilidad
 
 Este documento es la **lectura obligatoria inicial** para cualquier desarrollador o instancia de Antigravity que se incorpore al proyecto. Define el contexto actual, las skills que debes instalar, las invariantes que **NO se pueden romper** y las reglas de trabajo en paralelo entre 2 personas.
 
@@ -52,7 +52,7 @@ npx skills add mattpocock/skills --skill improve-codebase-architecture -y
    ```
 2. **División recomendada para no chocar archivos:**
    - **Frente A — Completado e integrado en `main` (`PR #1`):** CI/CD GitHub Actions, MFA TOTP RFC 6238, adaptador `PostgreSQL 17 + PostGIS 3.5 + RLS`, pasarelas Stripe/Conekta con webhooks `HMAC-SHA256`, HTTPS Caddy, 22 corredores Edomex (**Mexibús, Camiones, Microbuses, Combis y Trolebús**) y vehículos *top-down* rotatorios a 60 FPS estilo DiDi con cámara 3D.
-   - **Siguientes Misiones Asignadas al Colaborador (`T0M0CAFESIT0`) — LECTURA OBLIGATORIA:** Lee completo `project-management/07-misiones-colaborador-frente-b.md` y toma en orden las misiones (`Misión 1: Expo Android Cabin APK`, `Misión 2: Web Push + WhatsApp/SMS + SOS Escalation`, `Misión 3: Hardware AVL + Redis Pub/Sub + GTFS-RT Protobuf`, `Misión 4: Facturación CFDI 4.0`), creando una rama `feat/frente-b-...` por misión.
+    - **TAREA PRIORITARIA DEL COLABORADOR (`T0M0CAFESIT0`) — LECTURA OBLIGATORIA:** Lee `project-management/07-misiones-colaborador-frente-b.md` y ejecuta primero la **Misión Prioritaria 0** (rama `feat/rediseno-glass-3d-60fps-osrm`): rutas 100% sobre calles reales OSRM (Ida y Vuelta), vehículos 3D volumétricos por modalidad (Three.js + MapLibre CustomLayer), 60 FPS reales sin setData por frame, UI glassmorfista óptica con tipografía premium y ergonomía ISO 9241 (cero saturación), y puertas de calidad ISO 9001. Después, las misiones de campo 1-4. Lo pendiente lo completamos en equipo.
    - **Si necesitas tocar `packages/contracts`:** Hazlo en un PR pequeño primero, mézclalo a `main` y avisa para que ambos hagan `git pull`.
 3. **Puerta obligatoria antes de cada `git push`:**
    ```bash
