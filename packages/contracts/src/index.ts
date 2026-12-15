@@ -116,6 +116,8 @@ export const TransitModeSchema = z.enum([
   'CONEXION_TREN',
   'CORREDOR_METROPOLITANO',
   'AUTOBUS_CONCESIONADO',
+  'MICROBUS_CONCESIONADO',
+  'COMBI_ALIMENTADORA',
   'RUTA_INTERMUNICIPAL',
   'TRANSPORTE_UNIVERSITARIO',
 ]);
@@ -218,9 +220,43 @@ export const VehicleTypeSchema = z.enum([
   'BUS_STANDARD',
   'BUS_ELECTRIC',
   'MIDIBUS',
+  'MICROBUS',
+  'COMBI_CONCESIONADA',
   'VAN_CONCESIONADA',
 ]);
 export type VehicleType = z.infer<typeof VehicleTypeSchema>;
+
+export type EdomexFleetVisualKind =
+  | 'MEXIBUS'
+  | 'CAMION'
+  | 'MICROBUS'
+  | 'COMBI'
+  | 'TROLEBUS';
+
+export function resolveFleetVisualKind(
+  vehicleType: VehicleType,
+  mode?: TransitMode,
+): EdomexFleetVisualKind {
+  if (vehicleType === 'BRT_ARTICULATED' || mode === 'BRT_MEXIBUS') return 'MEXIBUS';
+  if (vehicleType === 'TROLEBUS_12M' || mode === 'TROLEBUS_METROPOLITANO') return 'TROLEBUS';
+  if (vehicleType === 'MICROBUS' || mode === 'MICROBUS_CONCESIONADO') return 'MICROBUS';
+  if (
+    vehicleType === 'COMBI_CONCESIONADA' ||
+    vehicleType === 'VAN_CONCESIONADA' ||
+    mode === 'COMBI_ALIMENTADORA'
+  ) {
+    return 'COMBI';
+  }
+  return 'CAMION';
+}
+
+export const FLEET_VISUAL_KIND_LABELS: Record<EdomexFleetVisualKind, string> = {
+  MEXIBUS: 'Mexibús',
+  CAMION: 'Camión',
+  MICROBUS: 'Microbús',
+  COMBI: 'Combi',
+  TROLEBUS: 'Trolebús',
+};
 
 export interface Vehicle {
   id: string;

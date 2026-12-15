@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
-import type { TransitRoute } from '@eden/contracts';
+import type { TransitRoute, VehicleType } from '@eden/contracts';
+import { getVehicleSpriteId, registerEdenTransitVehicleSprites } from '../lib/vehicleSprites.ts';
 
 const STYLE_DARK =
   import.meta.env.VITE_MAP_STYLE_DARK ||
@@ -36,6 +37,7 @@ export interface DriverMapProps {
   theme: 'dark' | 'light';
   routes: TransitRoute[];
   selectedRoute: TransitRoute | null;
+  vehicleType?: VehicleType;
   directionId: 0 | 1;
   driverPosition: DriverPositionMarker | null;
   followCabin: boolean;
@@ -51,6 +53,7 @@ export function DriverMap(props: DriverMapProps) {
 
   const ensureLayers = (map: maplibregl.Map, currentTheme: 'dark' | 'light') => {
     const casingColor = currentTheme === 'dark' ? '#05080c' : '#ffffff';
+    registerEdenTransitVehicleSprites(map);
 
     if (!map.getSource('driver-routes-src')) {
       map.addSource('driver-routes-src', {
@@ -136,32 +139,31 @@ export function DriverMap(props: DriverMapProps) {
         type: 'circle',
         source: 'driver-unit-src',
         paint: {
-          'circle-radius': 20,
+          'circle-radius': 24,
           'circle-color': [
             'case',
             ['boolean', ['get', 'isOffRoute'], false],
             'rgba(239, 68, 68, 0.36)',
-            'rgba(20, 184, 154, 0.34)',
+            'rgba(20, 184, 154, 0.30)',
           ],
+          'circle-pitch-alignment': 'map',
         },
       });
     }
 
-    if (!map.getLayer('driver-unit-dot')) {
+    if (!map.getLayer('driver-unit-symbol')) {
       map.addLayer({
-        id: 'driver-unit-dot',
-        type: 'circle',
+        id: 'driver-unit-symbol',
+        type: 'symbol',
         source: 'driver-unit-src',
-        paint: {
-          'circle-radius': 9.5,
-          'circle-color': [
-            'case',
-            ['boolean', ['get', 'isOffRoute'], false],
-            '#EF4444',
-            '#14B89A',
-          ],
-          'circle-stroke-color': '#FFFFFF',
-          'circle-stroke-width': 3,
+        layout: {
+          'icon-image': ['get', 'spriteId'],
+          'icon-size': 1.15,
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
         },
       });
     }
@@ -177,14 +179,20 @@ export function DriverMap(props: DriverMapProps) {
       container: containerRef.current,
       style: props.theme === 'dark' ? STYLE_DARK : STYLE_LIGHT,
       center: [-99.6557, 19.2826],
-      zoom: 11.4,
+      zoom: 12.2,
+      pitch: 42,
+      maxPitch: 60,
       attributionControl: false,
     });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
+      'bottom-right',
+    );
 
     map.on('load', () => {
       ensureLayers(map, props.theme);
     });
+    map.on('styleimagemissing', () => registerEdenTransitVehicleSprites(map));
 
     map.on('error', () => {
       if (!usedFallback) {
@@ -339,7 +347,7 @@ export function DriverMap(props: DriverMapProps) {
     );
   }, [props.selectedRoute?.id, props.directionId]);
 
-  // Actualizar marcador GPS de cabina
+  // Actualizar marcador Top-Down de cabina con rumbo estilo DiDi
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
@@ -358,6 +366,12 @@ export function DriverMap(props: DriverMapProps) {
       ? props.driverPosition.latitude
       : props.driverPosition.snappedLat;
 
+    const spriteId = getVehicleSpriteId(
+      props.vehicleType ?? 'BUS_STANDARD',
+      props.selectedRoute?.mode,
+      props.driverPosition.isOffRoute,
+    );
+
     src.setData({
       type: 'FeatureCollection',
       features: [
@@ -366,6 +380,8 @@ export function DriverMap(props: DriverMapProps) {
           properties: {
             isOffRoute: props.driverPosition.isOffRoute,
             speedKmh: props.driverPosition.speedKmh,
+            bearing: props.driverPosition.headingDeg,
+            spriteId,
           },
           geometry: {
             type: 'Point',
@@ -378,10 +394,12 @@ export function DriverMap(props: DriverMapProps) {
     if (props.followCabin) {
       map.easeTo({
         center: [lon, lat],
-        duration: 600,
+        zoom: Math.max(map.getZoom(), 14.2),
+        pitch: 46,
+        duration: 750,
       });
     }
-  }, [props.driverPosition, props.followCabin]);
+  }, [props.driverPosition, props.followCabin, props.selectedRoute?.mode, props.vehicleType]);
 
   return (
     <div

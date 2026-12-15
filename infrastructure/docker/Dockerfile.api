@@ -14,8 +14,12 @@ COPY packages/contracts ./packages/contracts
 COPY packages/geo-engine ./packages/geo-engine
 COPY packages/edomex-catalog ./packages/edomex-catalog
 COPY services/mobility-api ./services/mobility-api
+COPY apps/web-console/package.json ./apps/web-console/package.json
+COPY apps/driver-app/package.json ./apps/driver-app/package.json
+COPY apps/citizen-app/package.json ./apps/citizen-app/package.json
 
 RUN npm ci --ignore-scripts && \
+    npm rebuild esbuild && \
     mkdir -p /app/services/mobility-api/data && \
     chown -R node:node /app
 

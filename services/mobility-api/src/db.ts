@@ -639,7 +639,29 @@ export class EdenDatabase {
     const countRow = this.sqlite.prepare('SELECT COUNT(*) AS cnt FROM users').get() as {
       cnt: number;
     };
-    if (countRow.cnt > 0) return;
+    if (countRow.cnt > 0) {
+      // Sincronización aditiva idempotente de nuevas rutas y unidades del catálogo estatal (combis, microbuses, camiones, mexibuses)
+      const upsertRoute = this.sqlite.prepare(
+        'INSERT OR IGNORE INTO routes (id, code, region_code, mode, status, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const r of EDOMEX_ROUTES_CATALOG) {
+        upsertRoute.run(r.id, r.code, r.regionCode, r.mode, r.status, JSON.stringify(r));
+      }
+      const upsertVeh = this.sqlite.prepare(
+        'INSERT OR IGNORE INTO vehicles (id, organization_id, hierarchy_path, economic_number, license_plate, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const v of EDOMEX_SEED_VEHICLES) {
+        upsertVeh.run(
+          v.id,
+          v.organizationId,
+          v.hierarchyPath,
+          v.economicNumber,
+          v.licensePlate,
+          JSON.stringify(v),
+        );
+      }
+      return;
+    }
 
     const now = new Date().toISOString();
     this.sqlite.exec('BEGIN IMMEDIATE');

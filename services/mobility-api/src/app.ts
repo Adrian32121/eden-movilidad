@@ -3057,7 +3057,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
           settledTx = {
             id: `tx-${randomUUID().slice(0, 12)}`,
             idempotencyKey: ledgerIdemKey,
-            txType: 'WALLET_TOPUP_PSP',
+            txType: 'SAAS_SUBSCRIPTION_INVOICE',
             debitAccount: `PSP_SETTLEMENT_CLEARING_${fulfillment.provider.toUpperCase()}_MXN`,
             creditAccount: `PLATFORM_SAAS_REVENUE:${orgId ?? 'EDOMEX'}`,
             amountMinorMxn: fulfillment.amountMinorMxn,

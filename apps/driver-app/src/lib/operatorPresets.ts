@@ -43,19 +43,23 @@ export const TRANSIT_MODE_LABELS: Record<TransitMode, string> = {
   TROLEBUS_METROPOLITANO: 'Trolebús Metropolitano',
   CONEXION_TREN: 'Enlace Tren El Insurgente',
   CORREDOR_METROPOLITANO: 'Corredor Metropolitano',
-  AUTOBUS_CONCESIONADO: 'Autobús Concesionado',
-  RUTA_INTERMUNICIPAL: 'Ruta Intermunicipal',
+  AUTOBUS_CONCESIONADO: 'Camión Concesionado',
+  MICROBUS_CONCESIONADO: 'Microbús Concesionado',
+  COMBI_ALIMENTADORA: 'Combi / Van Concesionada',
+  RUTA_INTERMUNICIPAL: 'Autobús Intermunicipal',
   TRANSPORTE_UNIVERSITARIO: 'Potrobús Universitario',
 };
 
 export const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
-  BRT_ARTICULATED: 'Articulado BRT (160 pax)',
-  TELEFERICO_CABIN_GROUP: 'Cabina Teleférico',
+  BRT_ARTICULATED: 'Mexibús Articulado BRT (160 pax)',
+  TELEFERICO_CABIN_GROUP: 'Cabina Teleférico Mexicable',
   TROLEBUS_12M: 'Trolebús 12m Cero Emisiones',
-  BUS_STANDARD: 'Autobús Urbano Estándar',
-  BUS_ELECTRIC: 'Autobús Eléctrico',
+  BUS_STANDARD: 'Camión Urbano Estándar',
+  BUS_ELECTRIC: 'Camión Eléctrico',
   MIDIBUS: 'Midibús Metropolitano',
-  VAN_CONCESIONADA: 'Unidad Van Concesionada',
+  MICROBUS: 'Microbús Concesionado Edomex',
+  COMBI_CONCESIONADA: 'Combi / Urvan Concesionada',
+  VAN_CONCESIONADA: 'Van / Combi Concesionada',
 };
 
 const MUNICIPALITY_NAME_BY_SLUG = new Map<string, string>(

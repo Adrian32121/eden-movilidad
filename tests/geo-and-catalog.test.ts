@@ -16,12 +16,14 @@ import {
 } from '@eden/geo-engine';
 
 describe('Eden Movilidad — Catálogo Estatal Edomex y Motor Geoespacial', () => {
-  it('incluye los 125 municipios oficiales del Estado de México, 6 regiones y 18 corredores viales reales', () => {
+  it('incluye los 125 municipios oficiales del Estado de México, 6 regiones y 22 corredores (mexibús, camiones, microbuses y combis)', () => {
     expect(EDOMEX_ALL_125_MUNICIPALITY_NAMES.length).toBe(125);
     const regions = ALL_EDOMEX_JURISDICTIONS.filter((j) => j.level === 'REGION');
     expect(regions.length).toBe(6);
     expect(EDOMEX_ORGANIZATIONS.length).toBeGreaterThanOrEqual(7);
-    expect(EDOMEX_ROUTES_CATALOG.length).toBe(18);
+    expect(EDOMEX_ROUTES_CATALOG.length).toBe(22);
+    expect(EDOMEX_ROUTES_CATALOG.some((r) => r.mode === 'COMBI_ALIMENTADORA')).toBe(true);
+    expect(EDOMEX_ROUTES_CATALOG.some((r) => r.mode === 'MICROBUS_CONCESIONADO')).toBe(true);
 
     // Verifica que las rutas terrestres sigan calles reales de OpenStreetMap (>150 vértices por corredor)
     const mexibusL1 = EDOMEX_ROUTES_CATALOG.find((r) => r.code === 'MXB-L1')!;

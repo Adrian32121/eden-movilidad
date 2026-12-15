@@ -80,9 +80,11 @@ export const TRANSIT_MODE_LABELS: Record<TransitMode, string> = {
   TELEFERICO_MEXICABLE: 'Teleférico Mexicable',
   TROLEBUS_METROPOLITANO: 'Trolebús Metropolitano',
   CONEXION_TREN: 'Enlace Tren El Insurgente',
-  CORREDOR_METROPOLITANO: 'Corredor Metropolitano',
-  AUTOBUS_CONCESIONADO: 'Autobús Concesionado',
-  RUTA_INTERMUNICIPAL: 'Ruta Intermunicipal',
+  CORREDOR_METROPOLITANO: 'Camión Corredor Metropolitano',
+  AUTOBUS_CONCESIONADO: 'Camión Concesionado',
+  MICROBUS_CONCESIONADO: 'Microbús Concesionado',
+  COMBI_ALIMENTADORA: 'Combi Concesionada',
+  RUTA_INTERMUNICIPAL: 'Camión Intermunicipal',
   TRANSPORTE_UNIVERSITARIO: 'Potrobús Universitario',
 };
 

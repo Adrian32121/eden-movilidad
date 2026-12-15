@@ -51,8 +51,8 @@ npx skills add mattpocock/skills --skill improve-codebase-architecture -y
    git checkout -b feat/nombre-de-tu-tarea
    ```
 2. **División recomendada para no chocar archivos:**
-   - **Frente A (Infra, Backend y Consola):** `services/mobility-api/**`, `apps/web-console/**`, `infrastructure/**` (adaptador PostgreSQL/PostGIS, despliegue HTTPS, PSP real Stripe/Conekta, MFA, CI/CD).
-   - **Frente B (Móvil Expo y Ciudadano):** `apps/driver-app/**`, `apps/citizen-app/**`, `docs/mobile-native-expo/**` (compilación APK Android con Expo CNG + GPS en segundo plano + pruebas de campo).
+   - **Frente A — Completado e integrado en `main` (`PR #1`):** CI/CD GitHub Actions, MFA TOTP RFC 6238, adaptador `PostgreSQL 17 + PostGIS 3.5 + RLS`, pasarelas Stripe/Conekta con webhooks `HMAC-SHA256`, HTTPS Caddy, 22 corredores Edomex (**Mexibús, Camiones, Microbuses, Combis y Trolebús**) y vehículos *top-down* rotatorios a 60 FPS estilo DiDi con cámara 3D.
+   - **Siguientes Misiones Asignadas al Colaborador (`T0M0CAFESIT0`) — LECTURA OBLIGATORIA:** Lee completo `project-management/07-misiones-colaborador-frente-b.md` y toma en orden las misiones (`Misión 1: Expo Android Cabin APK`, `Misión 2: Web Push + WhatsApp/SMS + SOS Escalation`, `Misión 3: Hardware AVL + Redis Pub/Sub + GTFS-RT Protobuf`, `Misión 4: Facturación CFDI 4.0`), creando una rama `feat/frente-b-...` por misión.
    - **Si necesitas tocar `packages/contracts`:** Hazlo en un PR pequeño primero, mézclalo a `main` y avisa para que ambos hagan `git pull`.
 3. **Puerta obligatoria antes de cada `git push`:**
    ```bash

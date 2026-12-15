@@ -863,20 +863,34 @@ export class TelemetryAndRealtimeEngine {
    * dejando libres las unidades principales de los 5 operadores de cabina.
    */
   public startReferenceCorridorTicker(): void {
+    const TICK_INTERVAL_MS = 1300;
     const referenceAssignments: Array<{
       vehicleId: string;
       routeId: string;
+      directionId: 0 | 1;
       initialRatio: number;
-      stepRatio: number;
       speedKmh: number;
     }> = [
-      { vehicleId: 'veh-mxb-204', routeId: 'route-mxb-l2', initialRatio: 0.18, stepRatio: 0.008, speedKmh: 34 },
-      { vehicleId: 'veh-mxb-312', routeId: 'route-mxb-l3', initialRatio: 0.42, stepRatio: 0.011, speedKmh: 31 },
-      { vehicleId: 'veh-ori-405', routeId: 'route-tex-12', initialRatio: 0.27, stepRatio: 0.009, speedKmh: 36 },
-      { vehicleId: 'veh-tol-259', routeId: 'route-ins-c1', initialRatio: 0.35, stepRatio: 0.009, speedKmh: 33 },
-      { vehicleId: 'veh-ptb-007', routeId: 'route-ptb-u1', initialRatio: 0.52, stepRatio: 0.01, speedKmh: 27 },
-      { vehicleId: 'veh-per-830', routeId: 'route-gbz-04', initialRatio: 0.22, stepRatio: 0.008, speedKmh: 29 },
-      { vehicleId: 'veh-reg-915', routeId: 'route-vbr-s1', initialRatio: 0.48, stepRatio: 0.005, speedKmh: 54 },
+      // Mexibuses Articulados (ZMVM Norte, Norponiente y Oriente)
+      { vehicleId: 'veh-mxb-204', routeId: 'route-mxb-l2', directionId: 0, initialRatio: 0.18, speedKmh: 38 },
+      { vehicleId: 'veh-mxb-312', routeId: 'route-mxb-l3', directionId: 0, initialRatio: 0.42, speedKmh: 35 },
+      { vehicleId: 'veh-mxb-408', routeId: 'route-mxb-l4', directionId: 1, initialRatio: 0.31, speedKmh: 37 },
+      // Camiones Urbanos, Eléctricos e Intermunicipales (Toluca, Oriente, Norte y Sur Edomex)
+      { vehicleId: 'veh-ori-405', routeId: 'route-tex-12', directionId: 0, initialRatio: 0.27, speedKmh: 36 },
+      { vehicleId: 'veh-tol-259', routeId: 'route-ins-c1', directionId: 0, initialRatio: 0.35, speedKmh: 34 },
+      { vehicleId: 'veh-ptb-007', routeId: 'route-ptb-u1', directionId: 0, initialRatio: 0.52, speedKmh: 30 },
+      { vehicleId: 'veh-reg-915', routeId: 'route-vbr-s1', directionId: 0, initialRatio: 0.48, speedKmh: 54 },
+      { vehicleId: 'veh-reg-922', routeId: 'route-tej-s2', directionId: 1, initialRatio: 0.36, speedKmh: 52 },
+      // Microbuses Concesionados (Nezahualcóyotl, Naucalpan, Huixquilucan y Toluca-Metepec)
+      { vehicleId: 'veh-mic-301', routeId: 'route-mic-n2', directionId: 0, initialRatio: 0.24, speedKmh: 28 },
+      { vehicleId: 'veh-mic-514', routeId: 'route-mic-p4', directionId: 0, initialRatio: 0.41, speedKmh: 27 },
+      { vehicleId: 'veh-mic-608', routeId: 'route-hui-07', directionId: 1, initialRatio: 0.55, speedKmh: 29 },
+      { vehicleId: 'veh-mic-211', routeId: 'route-tol-01', directionId: 1, initialRatio: 0.62, speedKmh: 31 },
+      // Combis / Vans Concesionadas (Ecatepec, Chalco-La Paz, Atizapán y Valle de Toluca)
+      { vehicleId: 'veh-cmb-108', routeId: 'route-cmb-e1', directionId: 0, initialRatio: 0.29, speedKmh: 32 },
+      { vehicleId: 'veh-cmb-419', routeId: 'route-nez-09', directionId: 1, initialRatio: 0.47, speedKmh: 30 },
+      { vehicleId: 'veh-per-830', routeId: 'route-gbz-04', directionId: 0, initialRatio: 0.22, speedKmh: 31 },
+      { vehicleId: 'veh-cmb-704', routeId: 'route-cmb-t3', directionId: 0, initialRatio: 0.38, speedKmh: 29 },
     ];
 
     const routes = this.db.getAllRoutes();
@@ -889,7 +903,8 @@ export class TelemetryAndRealtimeEngine {
       const route = routes.find((r) => r.id === item.routeId);
       if (!vehRow || !route) continue;
       const veh = JSON.parse(vehRow.payload_json) as Vehicle;
-      const variant = route.variants[0]!;
+      const variant =
+        route.variants.find((v) => v.directionId === item.directionId) ?? route.variants[0]!;
 
       const existingActive = this.db.sqlite
         .prepare("SELECT id FROM shifts WHERE vehicle_id = ? AND status = 'ACTIVE'")
@@ -954,9 +969,14 @@ export class TelemetryAndRealtimeEngine {
         }
         const route = currentRoutes.find((r) => r.id === item.routeId);
         if (!route) continue;
-        const variant = route.variants[0]!;
-        const nextRatio = (state.ratio + item.stepRatio) % 0.98;
-        state.ratio = nextRatio < 0.02 ? 0.03 : nextRatio;
+        const variant =
+          route.variants.find((v) => v.directionId === item.directionId) ?? route.variants[0]!;
+
+        // Avance cinemático físico real: distancia recorrida en TICK_INTERVAL_MS sobre la longitud real de la calle
+        const metersAdvanced = (item.speedKmh / 3.6) * (TICK_INTERVAL_MS / 1000);
+        const stepRatio = metersAdvanced / Math.max(1200, variant.totalLengthM);
+        const nextRatio = (state.ratio + stepRatio) % 0.985;
+        state.ratio = nextRatio < 0.015 ? 0.02 : nextRatio;
 
         const pt = samplePointAlongPolyline(variant.coordinates, state.ratio);
         const seq = seqCounter++;
@@ -1001,7 +1021,7 @@ export class TelemetryAndRealtimeEngine {
     };
 
     tickOnce();
-    this.tickerTimer = setInterval(tickOnce, 2600);
+    this.tickerTimer = setInterval(tickOnce, TICK_INTERVAL_MS);
     this.tickerTimer.unref();
   }
 

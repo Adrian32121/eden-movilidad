@@ -518,7 +518,7 @@ export function App() {
 
       const sampled = samplePointAlongPolyline(
         selectedVariant.coordinates,
-        progressMetersRef.current,
+        progressMetersRef.current / totalLenM,
       );
       // Si se activa prueba de desvío, desplaza ~185 m perpendicularmente fuera del corredor
       const devOffset = simulateDeviation ? 0.00175 : 0;
@@ -1358,6 +1358,7 @@ export function App() {
             theme={theme}
             routes={routes}
             selectedRoute={selectedRoute}
+            vehicleType={selectedVehicle?.vehicleType}
             directionId={directionId}
             driverPosition={driverPos}
             followCabin={followCabin}

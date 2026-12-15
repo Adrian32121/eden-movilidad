@@ -28,20 +28,23 @@ import {
   WifiSlash,
   X,
 } from '@phosphor-icons/react';
-import type {
-  AuthenticatedUser,
-  DynamicTransitPassQr,
-  Incident,
-  LedgerTransactionEntry,
-  LiveVehicleState,
-  LocalCommercialPromotion,
-  PublicStopArrival,
-  SharedTripSession,
-  SosEmergencyRecord,
-  TransitRoute,
-  TripItinerary,
-  TrustSafetyCase,
-  WsServerEvent,
+import {
+  type AuthenticatedUser,
+  type DynamicTransitPassQr,
+  type EdomexFleetVisualKind,
+  FLEET_VISUAL_KIND_LABELS,
+  type Incident,
+  type LedgerTransactionEntry,
+  type LiveVehicleState,
+  type LocalCommercialPromotion,
+  type PublicStopArrival,
+  resolveFleetVisualKind,
+  type SharedTripSession,
+  type SosEmergencyRecord,
+  type TransitRoute,
+  type TripItinerary,
+  type TrustSafetyCase,
+  type WsServerEvent,
 } from '@eden/contracts';
 import { EDOMEX_MUNICIPALITIES, EDOMEX_ROUTES_CATALOG } from '@eden/edomex-catalog';
 import { haversineMeters, planOriginDestinationTrips } from '@eden/geo-engine';
@@ -181,6 +184,9 @@ export function App() {
   const [routes, setRoutes] = useState<TransitRoute[]>(() => loadCachedRoutes().routes);
   const [cacheTimestamp, setCacheTimestamp] = useState<string>(() => loadCachedRoutes().savedAt);
   const [liveVehicles, setLiveVehicles] = useState<LiveVehicleState[]>([]);
+  const [fleetKindFilter, setFleetKindFilter] = useState<'ALL' | EdomexFleetVisualKind>('ALL');
+  const [followedVehicleId, setFollowedVehicleId] = useState<string | null>(null);
+  const [pitch3d, setPitch3d] = useState(true);
   const [publicAdvisories, setPublicAdvisories] = useState<Incident[]>([]);
   const [, setTick] = useState(0);
 
@@ -808,16 +814,28 @@ export function App() {
   );
 
   // Distancia a la unidad en vivo más cercana al punto de origen
+  const visibleMapVehicles = useMemo(() => {
+    if (fleetKindFilter === 'ALL') return liveVehicles;
+    return liveVehicles.filter(
+      (v) => resolveFleetVisualKind(v.vehicleType, v.mode) === fleetKindFilter,
+    );
+  }, [fleetKindFilter, liveVehicles]);
+
+  const followedVehicle = useMemo(
+    () => liveVehicles.find((v) => v.vehicleId === followedVehicleId) ?? null,
+    [followedVehicleId, liveVehicles],
+  );
+
   const nearestLiveVehicleInfo = useMemo(() => {
-    if (liveVehicles.length === 0) return null;
+    if (visibleMapVehicles.length === 0) return null;
     let best: { v: LiveVehicleState; distM: number } | null = null;
-    for (const v of liveVehicles) {
+    for (const v of visibleMapVehicles) {
       if (v.signalFreshness === 'OFFLINE_DARK') continue;
       const d = haversineMeters(origin.latitude, origin.longitude, v.snappedLatitude, v.snappedLongitude);
       if (!best || d < best.distM) best = { v, distM: d };
     }
     return best;
-  }, [liveVehicles, origin.latitude, origin.longitude]);
+  }, [visibleMapVehicles, origin.latitude, origin.longitude]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden">
@@ -1131,16 +1149,33 @@ export function App() {
               </div>
 
               {nearestLiveVehicleInfo && (
-                <div className="civic-elevated flex items-center justify-between rounded-xl px-3 py-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setFollowedVehicleId(nearestLiveVehicleInfo.v.vehicleId)}
+                  className="civic-elevated flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs"
+                  title="Toca para seguir esta unidad en vivo en 3D estilo DiDi"
+                >
                   <span className="flex items-center gap-1.5">
                     <Crosshair size={15} style={{ color: 'var(--accent-eden)' }} />
-                    Unidad más cercana: <strong>{nearestLiveVehicleInfo.v.routeCode}</strong> (
-                    {nearestLiveVehicleInfo.v.economicNumber})
+                    <span>
+                      <strong>
+                        {
+                          FLEET_VISUAL_KIND_LABELS[
+                            resolveFleetVisualKind(
+                              nearestLiveVehicleInfo.v.vehicleType,
+                              nearestLiveVehicleInfo.v.mode,
+                            )
+                          ]
+                        }
+                      </strong>{' '}
+                      más cercano: <strong>{nearestLiveVehicleInfo.v.routeCode}</strong> (
+                      {nearestLiveVehicleInfo.v.economicNumber})
+                    </span>
                   </span>
                   <span className="font-mono-tabular font-bold" style={{ color: 'var(--accent-eden)' }}>
-                    a {formatDistanceMeters(nearestLiveVehicleInfo.distM)}
+                    a {formatDistanceMeters(nearestLiveVehicleInfo.distM)} · Seguir 3D
                   </span>
-                </div>
+                </button>
               )}
 
               {/* Resultados de Alternativas de Transporte */}
@@ -1849,7 +1884,7 @@ export function App() {
           )}
         </aside>
 
-        {/* MAPA PÚBLICO INTERACTIVO CON LÍNEAS VIALES ESTILO GOOGLE MAPS */}
+        {/* MAPA PÚBLICO INTERACTIVO CON LÍNEAS VIALES ESTILO GOOGLE MAPS Y UNIDADES TIPO DIDI */}
         <main className="relative flex-1 overflow-hidden">
           <CitizenMap
             theme={theme}
@@ -1858,7 +1893,9 @@ export function App() {
             selectedRouteId={selectedRouteId}
             directionId={directionId}
             selectedStopId={selectedStopId}
-            liveVehicles={liveVehicles}
+            liveVehicles={visibleMapVehicles}
+            followedVehicleId={followedVehicleId}
+            pitch3d={pitch3d}
             selectedItinerary={tab === 'planner' ? selectedItinerary : null}
             originPoint={tab === 'planner' ? origin : null}
             destinationPoint={tab === 'planner' ? destination : null}
@@ -1869,6 +1906,7 @@ export function App() {
               setTab('routes');
             }}
             onSelectStop={(sId, rId) => void handleInspectStop(sId, rId)}
+            onSelectVehicle={(vId) => setFollowedVehicleId(vId)}
             onMapPickCoordinate={(lat, lon) => {
               if (mapClickMode === 'SET_ORIGIN') {
                 const nextOrig: GeoPointSelection = {
@@ -1893,6 +1931,82 @@ export function App() {
               }
             }}
           />
+
+          {/* Selector flotante superior por tipo de unidad Edomex + Perspectiva 3D tipo DiDi */}
+          <div className="civic-panel absolute top-3 left-3 right-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs">
+            {(
+              [
+                { id: 'ALL', label: 'Todos' },
+                { id: 'MEXIBUS', label: 'Mexibús' },
+                { id: 'CAMION', label: 'Camiones' },
+                { id: 'MICROBUS', label: 'Microbuses' },
+                { id: 'COMBI', label: 'Combis' },
+              ] as const
+            ).map((item) => {
+              const active = fleetKindFilter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFleetKindFilter(item.id)}
+                  className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
+                    color: active ? '#FFFFFF' : 'var(--ink-secondary)',
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setPitch3d((p) => !p)}
+              className="civic-elevated cursor-pointer rounded-lg px-2 py-1 font-mono-tabular text-[11px] font-bold"
+              style={{
+                color: pitch3d ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+              }}
+            >
+              {pitch3d ? 'Vista 3D' : 'Vista 2D'}
+            </button>
+          </div>
+
+          {/* Tarjeta flotante de seguimiento en tiempo real estilo DiDi cuando se toca una unidad */}
+          {followedVehicle && (
+            <div className="civic-panel absolute top-24 left-3 z-10 flex max-w-xs items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-extrabold text-white"
+                    style={{ backgroundColor: `#${followedVehicle.routeColorHex}` }}
+                  >
+                    {followedVehicle.routeCode}
+                  </span>
+                  <span className="font-extrabold">
+                    {
+                      FLEET_VISUAL_KIND_LABELS[
+                        resolveFleetVisualKind(followedVehicle.vehicleType, followedVehicle.mode)
+                      ]
+                    }{' '}
+                    {followedVehicle.economicNumber}
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                  {Math.round(followedVehicle.speedKmh)} km/h ·{' '}
+                  {followedVehicle.nextStopName
+                    ? `Próx: ${followedVehicle.nextStopName}`
+                    : followedVehicle.headsign}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFollowedVehicleId(null)}
+                className="civic-elevated cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold"
+              >
+                Soltar
+              </button>
+            </div>
+          )}
 
           <div className="civic-panel absolute bottom-3 left-3 right-16 z-10 flex w-fit max-w-[calc(100%-5rem)] flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-xs">
             <span className="flex items-center gap-1.5 font-semibold">

@@ -34,30 +34,33 @@ import {
   Wrench,
   X,
 } from '@phosphor-icons/react';
-import type {
-  AuthenticatedUser,
-  CommercialSubscriptionPlan,
-  ComplianceDocumentRecord,
-  EdomexRegionCode,
-  ImmutableAuditEvent,
-  Incident,
-  Jurisdiction,
-  LedgerTransactionEntry,
-  LiveVehicleState,
-  MaintenanceOrderRecord,
-  MunicipalMobilityReport,
-  Operator,
-  Organization,
-  OrganizationLicenseState,
-  Shift,
-  SosEmergencyRecord,
-  TransitMode,
-  TransitRoute,
-  TrustCaseStatus,
-  TrustSafetyCase,
-  Vehicle,
-  VehicleType,
-  WsServerEvent,
+import {
+  type AuthenticatedUser,
+  type CommercialSubscriptionPlan,
+  type ComplianceDocumentRecord,
+  type EdomexFleetVisualKind,
+  type EdomexRegionCode,
+  FLEET_VISUAL_KIND_LABELS,
+  type ImmutableAuditEvent,
+  type Incident,
+  type Jurisdiction,
+  type LedgerTransactionEntry,
+  type LiveVehicleState,
+  type MaintenanceOrderRecord,
+  type MunicipalMobilityReport,
+  type Operator,
+  type Organization,
+  type OrganizationLicenseState,
+  resolveFleetVisualKind,
+  type Shift,
+  type SosEmergencyRecord,
+  type TransitMode,
+  type TransitRoute,
+  type TrustCaseStatus,
+  type TrustSafetyCase,
+  type Vehicle,
+  type VehicleType,
+  type WsServerEvent,
 } from '@eden/contracts';
 import { ConsoleMap } from './components/ConsoleMap.tsx';
 import {
@@ -216,6 +219,9 @@ export function App() {
 
   const [liveVehicles, setLiveVehicles] = useState<LiveVehicleState[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [fleetKindFilter, setFleetKindFilter] = useState<'ALL' | EdomexFleetVisualKind>('ALL');
+  const [pitch3d, setPitch3d] = useState(true);
+  const [followSelectedVehicle, setFollowSelectedVehicle] = useState(false);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [operators, setOperators] = useState<Operator[]>([]);
   const [_shifts, setShifts] = useState<Shift[]>([]);
@@ -640,9 +646,15 @@ export function App() {
     return liveVehicles.filter((v) => {
       if (regionFilter !== 'ALL' && v.regionCode !== regionFilter) return false;
       if (selectedRouteId && v.routeId !== selectedRouteId) return false;
+      if (
+        fleetKindFilter !== 'ALL' &&
+        resolveFleetVisualKind(v.vehicleType, v.mode) !== fleetKindFilter
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [liveVehicles, regionFilter, selectedRouteId]);
+  }, [fleetKindFilter, liveVehicles, regionFilter, selectedRouteId]);
 
   const selectedVehicle = useMemo(
     () => liveVehicles.find((v) => v.vehicleId === selectedVehicleId) ?? null,
@@ -1699,10 +1711,12 @@ export function App() {
                       value={newRouteMode}
                       onChange={(e) => setNewRouteMode(e.target.value as TransitMode)}
                     >
-                      <option value="CORREDOR_METROPOLITANO">Corredor Metropolitano</option>
-                      <option value="BRT_MEXIBUS">BRT Mexibús</option>
-                      <option value="AUTOBUS_CONCESIONADO">Autobús Concesionado</option>
-                      <option value="RUTA_INTERMUNICIPAL">Ruta Intermunicipal</option>
+                      <option value="CORREDOR_METROPOLITANO">Camión Corredor Metropolitano</option>
+                      <option value="BRT_MEXIBUS">BRT Mexibús Articulado</option>
+                      <option value="AUTOBUS_CONCESIONADO">Camión Concesionado</option>
+                      <option value="MICROBUS_CONCESIONADO">Microbús Concesionado</option>
+                      <option value="COMBI_ALIMENTADORA">Combi / Van Concesionada</option>
+                      <option value="RUTA_INTERMUNICIPAL">Camión Intermunicipal</option>
                     </select>
                     <select
                       className="eden-input text-xs"
@@ -1882,11 +1896,13 @@ export function App() {
                       value={newVehType}
                       onChange={(e) => setNewVehType(e.target.value as VehicleType)}
                     >
-                      <option value="BUS_STANDARD">Autobús Estándar</option>
-                      <option value="BUS_ELECTRIC">Autobús Eléctrico</option>
+                      <option value="BUS_STANDARD">Camión Urbano Estándar</option>
+                      <option value="BUS_ELECTRIC">Camión Eléctrico</option>
+                      <option value="MICROBUS">Microbús Concesionado</option>
+                      <option value="COMBI_CONCESIONADA">Combi / Urvan Concesionada</option>
+                      <option value="BRT_ARTICULATED">Mexibús Articulado BRT</option>
                       <option value="MIDIBUS">Midibús</option>
-                      <option value="VAN_CONCESIONADA">Van Concesionada</option>
-                      <option value="BRT_ARTICULATED">BRT Articulado</option>
+                      <option value="TROLEBUS_12M">Trolebús 12m</option>
                     </select>
                     <input
                       type="number"
@@ -2728,6 +2744,8 @@ export function App() {
             selectedDirection={selectedDirection}
             liveVehicles={filteredLiveVehicles}
             selectedVehicleId={selectedVehicleId}
+            followSelectedVehicle={followSelectedVehicle}
+            pitch3d={pitch3d}
             showHeatmap={showHeatmap}
             focusTarget={focusTarget}
             replayCoords={replayCoords}
@@ -2740,6 +2758,68 @@ export function App() {
             onSelectRoute={(rId) => setSelectedRouteId(rId)}
             onMapClickAddStop={handleMapClickAddStop}
           />
+
+          {/* Barra superior flotante estilo DiDi: filtro por modalidad Edomex + Perspectiva 3D + Seguimiento */}
+          <div className="eden-panel pointer-events-auto absolute top-3 left-3 right-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs">
+            {(
+              [
+                { id: 'ALL', label: 'Todos' },
+                { id: 'MEXIBUS', label: 'Mexibús' },
+                { id: 'CAMION', label: 'Camiones' },
+                { id: 'MICROBUS', label: 'Microbuses' },
+                { id: 'COMBI', label: 'Combis' },
+              ] as const
+            ).map((pill) => {
+              const active = fleetKindFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setFleetKindFilter(pill.id)}
+                  className="cursor-pointer rounded px-2 py-1 text-[11px] font-bold transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
+                    color: active ? '#ffffff' : 'var(--ink-secondary)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setPitch3d((p) => !p)}
+              className="cursor-pointer rounded px-2 py-1 font-mono-num text-[11px] font-bold"
+              style={{
+                backgroundColor: pitch3d ? 'var(--accent-eden-tint)' : 'var(--surface-elevated)',
+                color: pitch3d ? 'var(--accent-eden-ink)' : 'var(--ink-secondary)',
+                border: '1px solid var(--border-strong)',
+              }}
+            >
+              {pitch3d ? '3D Activo' : '2D'}
+            </button>
+
+            {selectedVehicle && (
+              <button
+                type="button"
+                onClick={() => setFollowSelectedVehicle((f) => !f)}
+                className="cursor-pointer rounded px-2.5 py-1 text-[11px] font-bold"
+                style={{
+                  backgroundColor: followSelectedVehicle
+                    ? 'var(--accent-eden)'
+                    : 'var(--surface-elevated)',
+                  color: followSelectedVehicle ? '#ffffff' : 'var(--accent-eden-ink)',
+                  border: '1px solid var(--accent-eden)',
+                }}
+              >
+                {followSelectedVehicle
+                  ? `Siguiendo ${FLEET_VISUAL_KIND_LABELS[resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)]} ${selectedVehicle.economicNumber}`
+                  : `Seguir ${selectedVehicle.economicNumber} en Vivo`}
+              </button>
+            )}
+          </div>
 
           {/* Leyenda Cartográfica Flotante (separada de los controles de zoom en esquina inferior derecha) */}
           <div className="eden-panel pointer-events-auto absolute bottom-4 left-4 right-16 z-10 flex w-fit max-w-[calc(100%-5rem)] flex-wrap items-center gap-3 rounded-md px-3 py-2 text-xs">

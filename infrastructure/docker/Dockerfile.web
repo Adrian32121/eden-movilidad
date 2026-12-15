@@ -12,9 +12,11 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
 
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages ./packages
+COPY services/mobility-api/package.json ./services/mobility-api/package.json
 COPY apps ./apps
 
 RUN npm ci --ignore-scripts && \
+    npm rebuild esbuild && \
     npm run build --workspace=@eden/web-console && \
     npm run build --workspace=@eden/driver-app && \
     npm run build --workspace=@eden/citizen-app
