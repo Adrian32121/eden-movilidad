@@ -640,9 +640,16 @@ export class EdenDatabase {
       cnt: number;
     };
     if (countRow.cnt > 0) {
-      // Sincronización aditiva idempotente de nuevas rutas y unidades del catálogo estatal (combis, microbuses, camiones, mexibuses)
+      // Sincronización idempotente de geometrías OSRM reales (Ida y Vuelta) y unidades del catálogo estatal
       const upsertRoute = this.sqlite.prepare(
-        'INSERT OR IGNORE INTO routes (id, code, region_code, mode, status, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+        `INSERT INTO routes (id, code, region_code, mode, status, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           code = excluded.code,
+           region_code = excluded.region_code,
+           mode = excluded.mode,
+           status = excluded.status,
+           payload_json = excluded.payload_json`,
       );
       for (const r of EDOMEX_ROUTES_CATALOG) {
         upsertRoute.run(r.id, r.code, r.regionCode, r.mode, r.status, JSON.stringify(r));

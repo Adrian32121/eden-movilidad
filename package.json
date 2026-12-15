@@ -9,7 +9,7 @@
     "apps/*"
   ],
   "scripts": {
-    "build:packages": "npm run build --workspace=@eden/contracts && npm run build --workspace=@eden/geo-engine && npm run build --workspace=@eden/edomex-catalog",
+    "build:packages": "npm run build --workspace=@eden/contracts && npm run build --workspace=@eden/geo-engine && npm run build --workspace=@eden/edomex-catalog && npm run build --workspace=@eden/ui-3d-fleet",
     "build": "npm run build:packages && npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
@@ -26,5 +26,9 @@
   },
   "engines": {
     "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "@types/three": "^0.187.0",
+    "three": "^0.187.0"
   }
 }

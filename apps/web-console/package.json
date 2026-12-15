@@ -13,6 +13,7 @@
     "@eden/contracts": "*",
     "@eden/edomex-catalog": "*",
     "@eden/geo-engine": "*",
+    "@eden/ui-3d-fleet": "*",
     "@phosphor-icons/react": "^2.1.7",
     "maplibre-gl": "^5.1.0",
     "react": "^19.0.0",
