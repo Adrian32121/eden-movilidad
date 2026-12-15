@@ -1,0 +1,60 @@
+# Secretos, certificados y variables de entorno
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Herramientas locales de asistencia y bloqueo interno (aislado de entregables institucionales)
+.agents/
+.agent/
+_agents/
+_agent/
+skills-lock.json
+.taste-skill/
+
+# Compilación .NET
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+TestResults/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+
+# Node.js / Frontend / Mobile
+node_modules/
+dist/
+build/
+.turbo/
+.vite/
+.expo/
+apps/*/android/
+apps/*/ios/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Datos cartográficos pesados, bases SQLite locales y volúmenes Docker
+*.pmtiles
+*.mbtiles
+*.osm.pbf
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+services/mobility-api/data/
+infrastructure/docker/.data/
+
+# Sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store

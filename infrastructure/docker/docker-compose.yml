@@ -1,0 +1,40 @@
+name: eden-movilidad
+
+services:
+  postgis:
+    image: postgis/postgis:17-3.5-alpine
+    container_name: eden-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-eden_movilidad}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-eden_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Defina POSTGRES_ADMIN_PASSWORD en .env}
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - eden_pgdata:/var/lib/postgresql/data
+      - ../postgres/001_postgis_rls_schema.sql:/docker-entrypoint-initdb.d/001_postgis_rls_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-eden_admin} -d ${POSTGRES_DB:-eden_movilidad}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: eden-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "volatile-lru"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - eden_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  eden_pgdata:
+  eden_redisdata:

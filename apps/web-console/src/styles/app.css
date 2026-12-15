@@ -1,0 +1,255 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root,
+:root[data-theme="dark"] {
+  --surface-canvas: #090d12;
+  --surface-panel: #111720;
+  --surface-elevated: #18212e;
+  --surface-hover: #1e293b;
+  --border-subtle: rgba(226, 234, 242, 0.09);
+  --border-strong: rgba(226, 234, 242, 0.18);
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-tertiary: #8295ad;
+  --accent-eden: #14b89a;
+  --accent-eden-strong: #0d9488;
+  --accent-eden-tint: rgba(20, 184, 154, 0.14);
+  --accent-eden-ink: #2dd4bf;
+  --status-warning: #f59e0b;
+  --status-warning-tint: rgba(245, 158, 11, 0.14);
+  --status-warning-ink: #fbbf24;
+  --status-critical: #ef4444;
+  --status-critical-tint: rgba(239, 68, 68, 0.15);
+  --status-critical-ink: #f87171;
+  --status-ok: #14b89a;
+  --status-ok-tint: rgba(20, 184, 154, 0.14);
+  --map-casing: #05080c;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --surface-canvas: #f4f5f2;
+  --surface-panel: #ffffff;
+  --surface-elevated: #eaece8;
+  --surface-hover: #dfe3dc;
+  --border-subtle: rgba(15, 23, 32, 0.1);
+  --border-strong: rgba(15, 23, 32, 0.22);
+  --ink-primary: #0f1720;
+  --ink-secondary: #475569;
+  --ink-tertiary: #526071;
+  --accent-eden: #0b6e5f;
+  --accent-eden-strong: #09584c;
+  --accent-eden-tint: rgba(11, 110, 95, 0.11);
+  --accent-eden-ink: #0b6e5f;
+  --status-warning: #b45309;
+  --status-warning-tint: #fef3c7;
+  --status-warning-ink: #92400e;
+  --status-critical: #dc2626;
+  --status-critical-tint: #fee2e2;
+  --status-critical-ink: #991b1b;
+  --status-ok: #0b6e5f;
+  --status-ok-tint: #d1fae5;
+  --map-casing: #ffffff;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accesibilidad teclado WCAG 2.1 AA */
+:focus-visible {
+  outline: 2px solid var(--accent-eden);
+  outline-offset: 2px;
+}
+
+/* Barras de desplazamiento discretas */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 3px;
+}
+
+/* Paneles planos institucionales sin sombras decorativas ni gradientes */
+.eden-panel {
+  background-color: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.eden-card {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.eden-input {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 0.375rem 0.625rem;
+  font-size: 13px;
+  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.eden-input::placeholder {
+  color: var(--ink-tertiary);
+}
+
+.eden-input:focus {
+  border-color: var(--accent-eden);
+  outline: none;
+}
+
+.eden-btn-primary {
+  background-color: var(--accent-eden);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 0.375rem 0.75rem;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.eden-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.eden-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.eden-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.eden-btn-secondary {
+  background-color: var(--surface-elevated);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 0.375rem 0.75rem;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.eden-btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+}
+
+.eden-btn-secondary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.eden-btn-danger {
+  background-color: var(--status-critical-tint);
+  color: var(--status-critical-ink);
+  border: 1px solid var(--status-critical);
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 0.375rem 0.75rem;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.eden-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.48rem;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* MapLibre controles adaptados a paleta institucional */
+.maplibregl-ctrl-group {
+  background: var(--surface-panel) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: none !important;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+}
+
+:root[data-theme="dark"] .maplibregl-ctrl-icon {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+.maplibregl-popup-content {
+  background: var(--surface-panel) !important;
+  color: var(--ink-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 6px !important;
+  padding: 10px 12px !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28) !important;
+  font-family: var(--font-sans) !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: var(--surface-panel) !important;
+  border-bottom-color: var(--surface-panel) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
