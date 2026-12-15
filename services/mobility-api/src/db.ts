@@ -311,6 +311,34 @@ export class EdenDatabase {
       );
       CREATE INDEX IF NOT EXISTS ix_refresh_family ON refresh_tokens(family_id);
 
+      CREATE TABLE IF NOT EXISTS user_mfa_factors (
+        user_id TEXT PRIMARY KEY,
+        secret_base32 TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        recovery_hashes_json TEXT NOT NULL DEFAULT '[]',
+        last_used_step INTEGER,
+        enrolled_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS mfa_login_challenges (
+        challenge_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        consumed INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at_sec INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS psp_webhook_events (
+        provider_event_id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        processed_at TEXT NOT NULL,
+        payload_hash TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS routes (
         id TEXT PRIMARY KEY,
         code TEXT NOT NULL UNIQUE,

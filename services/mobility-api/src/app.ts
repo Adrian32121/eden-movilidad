@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import cors from '@fastify/cors';
 import {
   type AuthenticatedUser,
@@ -68,12 +68,31 @@ import {
 } from './crypto-auth.ts';
 import { COMMERCIAL_PLANS, DEMO_PROFILES, EdenDatabase } from './db.ts';
 import { ApiProblemError, registerErrorAndCompressionHooks } from './errors.ts';
+import {
+  buildOtpAuthUri,
+  consumeRecoveryCodeHash,
+  generateRecoveryCodes,
+  generateTotpSecretBase32,
+  isPrivilegedMfaRole,
+  verifyTotpCodeWithDrift,
+} from './mfa-totp.ts';
+import { PostgresPostgisRlsAdapter } from './postgres-rls-adapter.ts';
+import {
+  assertNoRawCardPanOrCvv,
+  ConektaGatewayClient,
+  STRIPE_API_VERSION,
+  StripeGatewayClient,
+  type VerifiedPspWebhookFulfillment,
+} from './psp-gateways.ts';
 import { TelemetryAndRealtimeEngine } from './telemetry-hub.ts';
 
 export interface BuildServerOptions {
   dbPath?: string;
   enableCorridorTicker?: boolean;
   logger?: boolean;
+  pgAdapter?: PostgresPostgisRlsAdapter | null;
+  stripeClient?: StripeGatewayClient;
+  conektaClient?: ConektaGatewayClient;
 }
 
 async function tryFetchOsrmStreetPolyline(
@@ -109,6 +128,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   db: EdenDatabase;
   engine: TelemetryAndRealtimeEngine;
   security: Ed25519SecurityProvider;
+  pgAdapter: PostgresPostgisRlsAdapter | null;
+  stripeClient: StripeGatewayClient;
+  conektaClient: ConektaGatewayClient;
 }> {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 10 * 1024 * 1024 });
   await app.register(cors, {
@@ -119,6 +141,10 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   registerErrorAndCompressionHooks(app);
 
   const db = new EdenDatabase(opts.dbPath);
+  const pgAdapter =
+    opts.pgAdapter !== undefined ? opts.pgAdapter : PostgresPostgisRlsAdapter.fromEnvIfConfigured();
+  const stripeClient = opts.stripeClient ?? new StripeGatewayClient();
+  const conektaClient = opts.conektaClient ?? new ConektaGatewayClient();
   const security = new Ed25519SecurityProvider();
   const engine = new TelemetryAndRealtimeEngine(db, security);
   engine.attachWebSocketUpgrade(app.server);
@@ -129,6 +155,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
 
   app.addHook('onClose', async () => {
     engine.shutdown();
+    if (pgAdapter) {
+      await pgAdapter.close().catch(() => {});
+    }
   });
 
   // ==========================================================================
@@ -161,6 +190,37 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     avgIngestLatencyMs: engine.avgIngestLatencyMs,
     timestamp: new Date().toISOString(),
   }));
+
+  app.get('/api/v1/system/infrastructure-status', async (request) => {
+    requireRole(request, security, [
+      'StateAuthority',
+      'MunicipalAuthority',
+      'ControlCenterOperator',
+      'ConcessionaireAdmin',
+    ]);
+    return {
+      storageDriver: pgAdapter ? 'postgres-17-postgis-3.5' : 'node-sqlite-wal',
+      postgresConfigured: Boolean(pgAdapter),
+      postgresEndpoint: pgAdapter?.connectionLabel ?? null,
+      rlsPolicyMode: 'FORCE_ROW_LEVEL_SECURITY_NOBYPASSRLS',
+      mfaTotpEnabledInPlatform: true,
+      pspGateways: {
+        stripe: {
+          apiVersion: STRIPE_API_VERSION,
+          liveApiKeyConfigured: stripeClient.isLiveConfigured,
+          webhookSecretConfigured: stripeClient.hasWebhookSecret,
+          dynamicPaymentMethods: true,
+        },
+        conekta: {
+          apiVersion: 'v2.2.0',
+          liveApiKeyConfigured: conektaClient.isLiveConfigured,
+          webhookSecretConfigured: conektaClient.hasWebhookSecret,
+          speiAndOxxoSupported: true,
+        },
+      },
+      timestamp: new Date().toISOString(),
+    };
+  });
 
   // ==========================================================================
   // 2. AUTENTICACIÓN ED25519, ROTACIÓN DE REFRESH TOKENS Y REGISTRO OPCIONAL
@@ -199,8 +259,72 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   };
 
-  app.post('/api/v1/auth/login', async (request) => {
-    const body = LoginRequestSchema.parse(request.body);
+  const verifyAndConsumeUserMfaCode = (userId: string, candidateCode: string): 'TOTP' | 'RECOVERY_CODE' => {
+    const mfaRow = db.sqlite
+      .prepare('SELECT * FROM user_mfa_factors WHERE user_id = ? AND enabled = 1')
+      .get(userId) as
+      | {
+          user_id: string;
+          secret_base32: string;
+          enabled: number;
+          recovery_hashes_json: string;
+          last_used_step: number | null;
+        }
+      | undefined;
+
+    if (!mfaRow) {
+      throw new ApiProblemError({
+        status: 400,
+        code: 'MFA_NOT_ENABLED',
+        title: 'MFA no habilitado',
+        detail: 'La cuenta indicada no tiene un factor TOTP activo.',
+      });
+    }
+
+    const totpCheck = verifyTotpCodeWithDrift({
+      secretBase32: mfaRow.secret_base32,
+      candidateCode,
+      lastUsedStep: mfaRow.last_used_step,
+    });
+
+    if (totpCheck.replayDetected) {
+      throw new ApiProblemError({
+        status: 401,
+        code: 'MFA_CODE_REPLAY_DETECTED',
+        title: 'Código TOTP ya utilizado',
+        detail: 'Espere al siguiente intervalo de 30 segundos para ingresar un nuevo código.',
+      });
+    }
+
+    if (totpCheck.valid && totpCheck.matchedStep !== null) {
+      db.sqlite
+        .prepare('UPDATE user_mfa_factors SET last_used_step = ?, updated_at = ? WHERE user_id = ?')
+        .run(totpCheck.matchedStep, new Date().toISOString(), userId);
+      return 'TOTP';
+    }
+
+    const storedHashes = JSON.parse(mfaRow.recovery_hashes_json) as string[];
+    const recoveryCheck = consumeRecoveryCodeHash(candidateCode, storedHashes);
+    if (recoveryCheck.matched) {
+      db.sqlite
+        .prepare('UPDATE user_mfa_factors SET recovery_hashes_json = ?, updated_at = ? WHERE user_id = ?')
+        .run(JSON.stringify(recoveryCheck.remainingHashes), new Date().toISOString(), userId);
+      return 'RECOVERY_CODE';
+    }
+
+    throw new ApiProblemError({
+      status: 401,
+      code: 'INVALID_MFA_CODE',
+      title: 'Código MFA inválido',
+      detail: 'El código TOTP de 6 dígitos o código de recuperación no es válido.',
+    });
+  };
+
+  app.post('/api/v1/auth/login', async (request, reply) => {
+    const rawBody = (request.body ?? {}) as Record<string, unknown>;
+    const body = LoginRequestSchema.parse(rawBody);
+    const inlineMfaCode = typeof rawBody.mfaCode === 'string' ? rawBody.mfaCode.trim() : '';
+
     const row = db.sqlite
       .prepare('SELECT * FROM users WHERE username = ?')
       .get(body.username.trim()) as
@@ -243,6 +367,55 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       assignedVehicleId: row.assigned_vehicle_id,
     };
 
+    const mfaRow = db.sqlite
+      .prepare('SELECT enabled FROM user_mfa_factors WHERE user_id = ? AND enabled = 1')
+      .get(user.id) as { enabled: number } | undefined;
+
+    if (mfaRow?.enabled === 1) {
+      if (!inlineMfaCode) {
+        const rawChallenge = `mfac_${randomBytes(24).toString('base64url')}`;
+        const challengeHash = sha256Hex(rawChallenge);
+        const expiresAtSec = Math.floor(Date.now() / 1000) + 300;
+        db.sqlite
+          .prepare(
+            `INSERT INTO mfa_login_challenges (challenge_hash, user_id, device_id, consumed, attempts, expires_at_sec, created_at)
+             VALUES (?, ?, ?, 0, 0, ?, ?)`,
+          )
+          .run(challengeHash, user.id, body.deviceId ?? 'web', expiresAtSec, new Date().toISOString());
+
+        db.appendAuditEvent({
+          actorUserId: user.id,
+          actorRole: user.role,
+          organizationId: user.organizationId,
+          actionCode: 'AUTH_MFA_CHALLENGE_ISSUED',
+          targetEntityType: 'USER_SESSION',
+          targetEntityId: user.id,
+          summary: { username: user.username, deviceId: body.deviceId ?? 'web' },
+        });
+
+        return reply.code(202).send({
+          mfaRequired: true,
+          mfaChallengeToken: rawChallenge,
+          expiresInSeconds: 300,
+          username: user.username,
+          role: user.role,
+        });
+      }
+
+      const method = verifyAndConsumeUserMfaCode(user.id, inlineMfaCode);
+      db.appendAuditEvent({
+        actorUserId: user.id,
+        actorRole: user.role,
+        organizationId: user.organizationId,
+        actionCode: 'AUTH_MFA_LOGIN_VERIFIED',
+        targetEntityType: 'USER_SESSION',
+        targetEntityId: user.id,
+        summary: { username: user.username, method, deviceId: body.deviceId ?? 'web' },
+      });
+
+      return { ...issueSessionForUser(user), mfaVerified: true };
+    }
+
     db.appendAuditEvent({
       actorUserId: user.id,
       actorRole: user.role,
@@ -254,6 +427,258 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     });
 
     return issueSessionForUser(user);
+  });
+
+  app.post('/api/v1/auth/mfa/verify-login', async (request) => {
+    const body = z
+      .object({
+        mfaChallengeToken: z.string().min(12),
+        code: z.string().min(6).max(32),
+      })
+      .parse(request.body);
+
+    const challengeHash = sha256Hex(body.mfaChallengeToken.trim());
+    const challenge = db.sqlite
+      .prepare('SELECT * FROM mfa_login_challenges WHERE challenge_hash = ?')
+      .get(challengeHash) as
+      | {
+          challenge_hash: string;
+          user_id: string;
+          device_id: string;
+          consumed: number;
+          attempts: number;
+          expires_at_sec: number;
+        }
+      | undefined;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!challenge || challenge.consumed === 1 || challenge.expires_at_sec < nowSec) {
+      throw new ApiProblemError({
+        status: 401,
+        code: 'MFA_CHALLENGE_EXPIRED_OR_INVALID',
+        title: 'Desafío MFA inválido o expirado',
+        detail: 'Inicie sesión nuevamente para solicitar un nuevo desafío MFA.',
+      });
+    }
+
+    if (challenge.attempts >= 5) {
+      db.sqlite
+        .prepare('UPDATE mfa_login_challenges SET consumed = 1 WHERE challenge_hash = ?')
+        .run(challengeHash);
+      throw new ApiProblemError({
+        status: 429,
+        code: 'MFA_MAX_ATTEMPTS_EXCEEDED',
+        title: 'Demasiados intentos MFA fallidos',
+        detail: 'El desafío MFA fue invalidado por seguridad tras múltiples intentos fallidos.',
+      });
+    }
+
+    try {
+      const method = verifyAndConsumeUserMfaCode(challenge.user_id, body.code);
+      db.sqlite
+        .prepare('UPDATE mfa_login_challenges SET consumed = 1 WHERE challenge_hash = ?')
+        .run(challengeHash);
+
+      const uRow = db.sqlite
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(challenge.user_id) as {
+        id: string;
+        username: string;
+        full_name: string;
+        role: UserRole;
+        organization_id: string | null;
+        organization_name: string | null;
+        jurisdiction_id: string;
+        jurisdiction_slug: string;
+        hierarchy_prefix: string;
+        operator_id: string | null;
+        assigned_vehicle_id: string | null;
+      };
+
+      const user: AuthenticatedUser = {
+        id: uRow.id,
+        username: uRow.username,
+        fullName: uRow.full_name,
+        role: uRow.role,
+        organizationId: uRow.organization_id,
+        organizationName: uRow.organization_name,
+        jurisdictionId: uRow.jurisdiction_id,
+        jurisdictionSlug: uRow.jurisdiction_slug,
+        hierarchyPrefix: uRow.hierarchy_prefix,
+        operatorId: uRow.operator_id,
+        assignedVehicleId: uRow.assigned_vehicle_id,
+      };
+
+      db.appendAuditEvent({
+        actorUserId: user.id,
+        actorRole: user.role,
+        organizationId: user.organizationId,
+        actionCode: 'AUTH_MFA_LOGIN_VERIFIED',
+        targetEntityType: 'USER_SESSION',
+        targetEntityId: user.id,
+        summary: { username: user.username, method, deviceId: challenge.device_id },
+      });
+
+      return { ...issueSessionForUser(user), mfaVerified: true };
+    } catch (err) {
+      db.sqlite
+        .prepare('UPDATE mfa_login_challenges SET attempts = attempts + 1 WHERE challenge_hash = ?')
+        .run(challengeHash);
+      throw err;
+    }
+  });
+
+  app.get('/api/v1/auth/mfa/status', async (request) => {
+    const user = requireAuthenticatedUser(request, security);
+    const mfaRow = db.sqlite
+      .prepare('SELECT enabled, recovery_hashes_json, enrolled_at FROM user_mfa_factors WHERE user_id = ?')
+      .get(user.id) as
+      | { enabled: number; recovery_hashes_json: string; enrolled_at: string | null }
+      | undefined;
+
+    const recoveryCodesRemaining =
+      mfaRow && mfaRow.enabled === 1
+        ? (JSON.parse(mfaRow.recovery_hashes_json) as string[]).length
+        : 0;
+
+    return {
+      mfaEnabled: mfaRow?.enabled === 1,
+      enrolledAt: mfaRow?.enrolled_at ?? null,
+      privilegedRole: isPrivilegedMfaRole(user.role),
+      enforcedByPolicy:
+        process.env.EDEN_MFA_ENFORCE_PRIVILEGED === 'true' && isPrivilegedMfaRole(user.role),
+      recoveryCodesRemaining,
+    };
+  });
+
+  app.post('/api/v1/auth/mfa/enroll', async (request) => {
+    const user = requireAuthenticatedUser(request, security);
+    const existing = db.sqlite
+      .prepare('SELECT enabled FROM user_mfa_factors WHERE user_id = ?')
+      .get(user.id) as { enabled: number } | undefined;
+
+    if (existing?.enabled === 1) {
+      throw new ApiProblemError({
+        status: 409,
+        code: 'MFA_ALREADY_ENABLED',
+        title: 'MFA ya se encuentra activo',
+        detail: 'Desactive primero el factor actual con un código válido antes de reenrolar.',
+      });
+    }
+
+    const secretBase32 = generateTotpSecretBase32(20);
+    const otpauthUri = buildOtpAuthUri({
+      issuer: 'Eden Movilidad',
+      accountName: user.username,
+      secretBase32,
+    });
+    const now = new Date().toISOString();
+
+    db.sqlite
+      .prepare(
+        `INSERT INTO user_mfa_factors (user_id, secret_base32, enabled, recovery_hashes_json, last_used_step, enrolled_at, updated_at)
+         VALUES (?, ?, 0, '[]', NULL, NULL, ?)
+         ON CONFLICT(user_id) DO UPDATE SET secret_base32 = excluded.secret_base32, enabled = 0, recovery_hashes_json = '[]', updated_at = excluded.updated_at`,
+      )
+      .run(user.id, secretBase32, now);
+
+    db.appendAuditEvent({
+      actorUserId: user.id,
+      actorRole: user.role,
+      organizationId: user.organizationId,
+      actionCode: 'AUTH_MFA_ENROLL_STARTED',
+      targetEntityType: 'USER_MFA',
+      targetEntityId: user.id,
+      summary: { username: user.username },
+    });
+
+    return {
+      secretBase32,
+      otpauthUri,
+      issuer: 'Eden Movilidad',
+      accountName: user.username,
+      digits: 6,
+      periodSeconds: 30,
+    };
+  });
+
+  app.post('/api/v1/auth/mfa/confirm', async (request) => {
+    const user = requireAuthenticatedUser(request, security);
+    const { code } = z.object({ code: z.string().min(6).max(12) }).parse(request.body);
+
+    const mfaRow = db.sqlite
+      .prepare('SELECT secret_base32, enabled FROM user_mfa_factors WHERE user_id = ?')
+      .get(user.id) as { secret_base32: string; enabled: number } | undefined;
+
+    if (!mfaRow) {
+      throw new ApiProblemError({
+        status: 400,
+        code: 'MFA_ENROLLMENT_NOT_STARTED',
+        title: 'Enrolamiento MFA no iniciado',
+        detail: 'Inicie primero el enrolamiento en /api/v1/auth/mfa/enroll.',
+      });
+    }
+
+    const verification = verifyTotpCodeWithDrift({
+      secretBase32: mfaRow.secret_base32,
+      candidateCode: code,
+    });
+
+    if (!verification.valid || verification.matchedStep === null) {
+      throw new ApiProblemError({
+        status: 422,
+        code: 'MFA_CONFIRMATION_CODE_INVALID',
+        title: 'Código TOTP de confirmación inválido',
+        detail: 'Verifique la hora de su dispositivo y capture los 6 dígitos actuales de su autenticador.',
+      });
+    }
+
+    const { plainCodes, hashedCodes } = generateRecoveryCodes(8);
+    const now = new Date().toISOString();
+
+    db.sqlite
+      .prepare(
+        `UPDATE user_mfa_factors
+         SET enabled = 1, recovery_hashes_json = ?, last_used_step = ?, enrolled_at = ?, updated_at = ?
+         WHERE user_id = ?`,
+      )
+      .run(JSON.stringify(hashedCodes), verification.matchedStep, now, now, user.id);
+
+    db.appendAuditEvent({
+      actorUserId: user.id,
+      actorRole: user.role,
+      organizationId: user.organizationId,
+      actionCode: 'AUTH_MFA_ENABLED',
+      targetEntityType: 'USER_MFA',
+      targetEntityId: user.id,
+      summary: { username: user.username, recoveryCodesIssued: plainCodes.length },
+    });
+
+    return {
+      mfaEnabled: true,
+      enrolledAt: now,
+      recoveryCodes: plainCodes,
+    };
+  });
+
+  app.post('/api/v1/auth/mfa/disable', async (request) => {
+    const user = requireAuthenticatedUser(request, security);
+    const { code } = z.object({ code: z.string().min(6).max(32) }).parse(request.body);
+
+    const method = verifyAndConsumeUserMfaCode(user.id, code);
+    db.sqlite.prepare('DELETE FROM user_mfa_factors WHERE user_id = ?').run(user.id);
+
+    db.appendAuditEvent({
+      actorUserId: user.id,
+      actorRole: user.role,
+      organizationId: user.organizationId,
+      actionCode: 'AUTH_MFA_DISABLED',
+      targetEntityType: 'USER_MFA',
+      targetEntityId: user.id,
+      summary: { username: user.username, verifiedVia: method },
+    });
+
+    return { mfaEnabled: false };
   });
 
   app.post('/api/v1/auth/citizen-register', async (request, reply) => {
@@ -2485,6 +2910,265 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   });
 
   // ==========================================================================
+  // 8.B PASARELAS DE PAGO CERTIFICADAS PCI-DSS (STRIPE / CONEKTA) Y WEBHOOKS HMAC
+  // ==========================================================================
+
+  app.post('/api/v1/payments/psp/checkout-session', async (request, reply) => {
+    const actor = resolveOptionalUser(request, security);
+    const rawPayload = (request.body ?? {}) as Record<string, unknown>;
+    assertNoRawCardPanOrCvv(rawPayload);
+
+    const body = z
+      .object({
+        provider: z.enum(['stripe', 'conekta']).default('stripe'),
+        purpose: z.enum(['WALLET_TOPUP', 'SAAS_LICENSE_SUBSCRIPTION']).default('WALLET_TOPUP'),
+        amountMinorMxn: z.number().int().min(1000).max(50_000_000),
+        idempotencyKey: z.string().min(8).max(128),
+        walletId: z.string().optional(),
+        organizationId: z.string().optional(),
+        planCode: z.string().optional(),
+        customerEmail: z.string().email().optional(),
+        successUrl: z.string().url().default('https://consola.edenmovilidad.mx/pagos/exito'),
+        cancelUrl: z.string().url().default('https://consola.edenmovilidad.mx/pagos/cancelado'),
+      })
+      .parse(rawPayload);
+
+    if (body.purpose === 'SAAS_LICENSE_SUBSCRIPTION') {
+      if (!actor || (actor.role !== 'StateAuthority' && actor.role !== 'ConcessionaireAdmin')) {
+        throw new ApiProblemError({
+          status: 403,
+          code: 'SAAS_CHECKOUT_FORBIDDEN',
+          title: 'Permisos insuficientes para contratar licencia SaaS',
+          detail: 'Solo administradores de concesionaria o autoridad estatal pueden iniciar cobros de licencia.',
+        });
+      }
+    }
+
+    const checkoutParams = {
+      provider: body.provider,
+      purpose: body.purpose,
+      amountMinorMxn: body.amountMinorMxn,
+      idempotencyKey: body.idempotencyKey,
+      walletId: body.walletId ?? (body.purpose === 'WALLET_TOPUP' ? 'wallet-citizen-demo' : undefined),
+      organizationId: body.organizationId ?? actor?.organizationId ?? undefined,
+      planCode: body.planCode,
+      customerEmail: body.customerEmail,
+      successUrl: body.successUrl,
+      cancelUrl: body.cancelUrl,
+    };
+
+    const checkoutSession =
+      body.provider === 'stripe'
+        ? await stripeClient.createCheckoutSession(checkoutParams)
+        : await conektaClient.createHostedCheckoutOrder(checkoutParams);
+
+    db.appendAuditEvent({
+      actorUserId: actor?.id ?? 'PUBLIC_CITIZEN_CHECKOUT',
+      actorRole: actor?.role ?? 'Citizen',
+      organizationId: checkoutParams.organizationId ?? null,
+      actionCode: 'PAYMENT_PSP_CHECKOUT_CREATED',
+      targetEntityType: 'PSP_CHECKOUT_SESSION',
+      targetEntityId: checkoutSession.sessionId,
+      summary: {
+        provider: checkoutSession.provider,
+        executionMode: checkoutSession.executionMode,
+        purpose: body.purpose,
+        amountMinorMxn: body.amountMinorMxn,
+      },
+    });
+
+    return reply.code(201).send({ checkoutSession });
+  });
+
+  const fulfillVerifiedPspWebhook = (
+    fulfillment: VerifiedPspWebhookFulfillment,
+    rawPayloadBuffer: Buffer,
+  ) => {
+    const existingEvent = db.sqlite
+      .prepare('SELECT provider_event_id FROM psp_webhook_events WHERE provider_event_id = ?')
+      .get(fulfillment.eventId) as { provider_event_id: string } | undefined;
+
+    if (existingEvent) {
+      return { received: true, duplicateAcked: true, eventId: fulfillment.eventId, settledTransaction: null };
+    }
+
+    const now = new Date().toISOString();
+    const payloadHash = sha256Hex(rawPayloadBuffer.toString('utf8'));
+    let settledTx: LedgerTransactionEntry | null = null;
+
+    db.sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      db.sqlite
+        .prepare(
+          `INSERT INTO psp_webhook_events (provider_event_id, provider, event_type, processed_at, payload_hash)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(fulfillment.eventId, fulfillment.provider, fulfillment.eventType, now, payloadHash);
+
+      if (fulfillment.shouldFulfill && fulfillment.amountMinorMxn > 0) {
+        const ledgerIdemKey = `psp-${fulfillment.provider}-${fulfillment.pspReference}`;
+        const existingLedger = db.sqlite
+          .prepare('SELECT payload_json FROM ledger_transactions WHERE idempotency_key = ?')
+          .get(ledgerIdemKey) as { payload_json: string } | undefined;
+
+        if (existingLedger) {
+          settledTx = JSON.parse(existingLedger.payload_json) as LedgerTransactionEntry;
+        } else if (fulfillment.purpose === 'WALLET_TOPUP') {
+          const targetWallet = fulfillment.walletId ?? 'wallet-citizen-demo';
+          settledTx = {
+            id: `tx-${randomUUID().slice(0, 12)}`,
+            idempotencyKey: ledgerIdemKey,
+            txType: 'WALLET_TOPUP_PSP',
+            debitAccount: `PSP_SETTLEMENT_CLEARING_${fulfillment.provider.toUpperCase()}_MXN`,
+            creditAccount: `CITIZEN_WALLET:${targetWallet}`,
+            amountMinorMxn: fulfillment.amountMinorMxn,
+            currency: 'MXN',
+            organizationId: null,
+            routeCode: null,
+            vehicleEconomic: null,
+            pspReference: fulfillment.pspReference,
+            status: 'SETTLED',
+            createdAt: now,
+          };
+
+          db.sqlite
+            .prepare(
+              'INSERT OR IGNORE INTO wallets (wallet_id, owner_label, balance_minor_mxn, offline_trips_used, updated_at) VALUES (?, ?, 0, 0, ?)',
+            )
+            .run(targetWallet, 'Billetera Ciudadana', now);
+          db.sqlite
+            .prepare(
+              'UPDATE wallets SET balance_minor_mxn = balance_minor_mxn + ?, offline_trips_used = 0, updated_at = ? WHERE wallet_id = ?',
+            )
+            .run(fulfillment.amountMinorMxn, now, targetWallet);
+          db.sqlite
+            .prepare(
+              'INSERT INTO ledger_transactions (id, idempotency_key, organization_id, amount_minor_mxn, created_at, payload_json) VALUES (?, ?, NULL, ?, ?, ?)',
+            )
+            .run(
+              settledTx.id,
+              settledTx.idempotencyKey,
+              settledTx.amountMinorMxn,
+              settledTx.createdAt,
+              JSON.stringify(settledTx),
+            );
+        } else if (fulfillment.purpose === 'SAAS_LICENSE_SUBSCRIPTION') {
+          const orgId = fulfillment.organizationId;
+          settledTx = {
+            id: `tx-${randomUUID().slice(0, 12)}`,
+            idempotencyKey: ledgerIdemKey,
+            txType: 'WALLET_TOPUP_PSP',
+            debitAccount: `PSP_SETTLEMENT_CLEARING_${fulfillment.provider.toUpperCase()}_MXN`,
+            creditAccount: `PLATFORM_SAAS_REVENUE:${orgId ?? 'EDOMEX'}`,
+            amountMinorMxn: fulfillment.amountMinorMxn,
+            currency: 'MXN',
+            organizationId: orgId,
+            routeCode: null,
+            vehicleEconomic: null,
+            pspReference: fulfillment.pspReference,
+            status: 'SETTLED',
+            createdAt: now,
+          };
+
+          if (orgId) {
+            const licRow = db.sqlite
+              .prepare('SELECT payload_json FROM organization_licenses WHERE organization_id = ?')
+              .get(orgId) as { payload_json: string } | undefined;
+            if (licRow) {
+              const lic = JSON.parse(licRow.payload_json) as OrganizationLicenseState;
+              lic.subscriptionStatus = 'ACTIVE';
+              if (fulfillment.planCode) {
+                const matchedPlan = COMMERCIAL_PLANS.find((p) => p.code === fulfillment.planCode);
+                if (matchedPlan) {
+                  lic.planCode = matchedPlan.code;
+                  lic.planName = matchedPlan.name;
+                  lic.activeEntitlements = matchedPlan.entitlements;
+                }
+              }
+              db.sqlite
+                .prepare('UPDATE organization_licenses SET payload_json = ? WHERE organization_id = ?')
+                .run(JSON.stringify(lic), orgId);
+            }
+          }
+
+          db.sqlite
+            .prepare(
+              'INSERT INTO ledger_transactions (id, idempotency_key, organization_id, amount_minor_mxn, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+            )
+            .run(
+              settledTx.id,
+              settledTx.idempotencyKey,
+              settledTx.organizationId,
+              settledTx.amountMinorMxn,
+              settledTx.createdAt,
+              JSON.stringify(settledTx),
+            );
+        }
+      }
+
+      db.sqlite.exec('COMMIT');
+    } catch (err) {
+      db.sqlite.exec('ROLLBACK');
+      throw err;
+    }
+
+    db.appendAuditEvent({
+      actorUserId: `WEBHOOK_${fulfillment.provider.toUpperCase()}`,
+      actorRole: 'SECURITY_SYSTEM',
+      organizationId: fulfillment.organizationId,
+      actionCode: fulfillment.shouldFulfill
+        ? 'PAYMENT_PSP_WEBHOOK_SETTLED'
+        : 'PAYMENT_PSP_WEBHOOK_IGNORED',
+      targetEntityType: 'PSP_WEBHOOK_EVENT',
+      targetEntityId: fulfillment.eventId,
+      summary: {
+        provider: fulfillment.provider,
+        eventType: fulfillment.eventType,
+        amountMinorMxn: fulfillment.amountMinorMxn,
+        ledgerTxId: settledTx?.id ?? null,
+      },
+    });
+
+    return {
+      received: true,
+      duplicateAcked: false,
+      eventId: fulfillment.eventId,
+      settledTransaction: settledTx,
+    };
+  };
+
+  await app.register(async (webhookScope) => {
+    webhookScope.addContentTypeParser(
+      'application/json',
+      { parseAs: 'buffer' },
+      (_req, body, done) => {
+        done(null, body);
+      },
+    );
+
+    webhookScope.post('/api/v1/payments/webhooks/stripe', async (request) => {
+      const rawBuffer = Buffer.isBuffer(request.body)
+        ? request.body
+        : Buffer.from(String(request.body ?? ''), 'utf8');
+      const sigHeader = request.headers['stripe-signature'];
+      const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
+      const verified = stripeClient.verifyAndParseWebhook(rawBuffer, sig);
+      return fulfillVerifiedPspWebhook(verified, rawBuffer);
+    });
+
+    webhookScope.post('/api/v1/payments/webhooks/conekta', async (request) => {
+      const rawBuffer = Buffer.isBuffer(request.body)
+        ? request.body
+        : Buffer.from(String(request.body ?? ''), 'utf8');
+      const sigHeader =
+        request.headers['x-conekta-signature'] ?? request.headers.digest;
+      const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
+      const verified = conektaClient.verifyAndParseWebhook(rawBuffer, sig);
+      return fulfillVerifiedPspWebhook(verified, rawBuffer);
+    });
+  });
+
+  // ==========================================================================
   // 9. INCIDENTES OPERATIVOS, ANALÍTICA, AUDITORÍA SHA-256 Y FEEDS GTFS / GTFS-RT
   // ==========================================================================
 
@@ -2895,5 +3579,5 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   });
 
-  return { app, db, engine, security };
+  return { app, db, engine, security, pgAdapter, stripeClient, conektaClient };
 }

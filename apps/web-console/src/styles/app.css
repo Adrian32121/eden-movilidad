@@ -243,6 +243,47 @@ body,
   border-bottom-color: var(--surface-panel) !important;
 }
 
+/* Diálogos modales nativos accesibles y campos OTP (WCAG 2.1 AA) */
+dialog.eden-modal-dialog {
+  background-color: var(--surface-panel);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0;
+  width: min(92vw, 480px);
+  max-height: 88vh;
+  margin: auto;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgba(5, 8, 12, 0.72);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.eden-otp-input {
+  width: 100%;
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  letter-spacing: 0.24em;
+  min-height: 48px;
+  padding: 0.625rem 0.875rem;
+}
+
+.eden-otp-input:focus {
+  border-color: var(--accent-eden);
+  outline: 2px solid var(--accent-eden);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

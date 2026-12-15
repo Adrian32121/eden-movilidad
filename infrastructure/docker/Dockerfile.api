@@ -1,0 +1,30 @@
+# ============================================================================
+# Eden Movilidad — Contenedor Productivo API (Fastify 5 + Node.js 26 LTS)
+# ============================================================================
+FROM node:26-alpine AS runtime
+
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    PORT=4000 \
+    HOST=0.0.0.0
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/contracts ./packages/contracts
+COPY packages/geo-engine ./packages/geo-engine
+COPY packages/edomex-catalog ./packages/edomex-catalog
+COPY services/mobility-api ./services/mobility-api
+
+RUN npm ci --ignore-scripts && \
+    mkdir -p /app/services/mobility-api/data && \
+    chown -R node:node /app
+
+USER node
+WORKDIR /app/services/mobility-api
+
+EXPOSE 4000
+
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=5 \
+  CMD wget -qO- http://127.0.0.1:4000/api/v1/health >/dev/null || exit 1
+
+CMD ["node", "--experimental-sqlite", "--import", "tsx", "src/server.ts"]

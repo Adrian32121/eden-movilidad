@@ -61,6 +61,11 @@ import type {
 } from '@eden/contracts';
 import { ConsoleMap } from './components/ConsoleMap.tsx';
 import {
+  MfaSecurityDialog,
+  type MfaStatusSummary,
+  type PendingMfaChallenge,
+} from './components/MfaSecurityDialog.tsx';
+import {
   type AuditChainVerificationResult,
   type ConsoleModuleId,
   type ConsoleTheme,
@@ -125,6 +130,28 @@ interface ReconciliationSummary {
   entries: LedgerTransactionEntry[];
 }
 
+interface InfrastructureStatusSummary {
+  storageDriver: string;
+  postgresConfigured: boolean;
+  postgresEndpoint: string | null;
+  rlsPolicyMode: string;
+  mfaTotpEnabledInPlatform: boolean;
+  pspGateways: {
+    stripe: {
+      apiVersion: string;
+      liveApiKeyConfigured: boolean;
+      webhookSecretConfigured: boolean;
+      dynamicPaymentMethods: boolean;
+    };
+    conekta: {
+      apiVersion: string;
+      liveApiKeyConfigured: boolean;
+      webhookSecretConfigured: boolean;
+      speiAndOxxoSupported: boolean;
+    };
+  };
+}
+
 const TRUST_STATUS_LABELS: Record<TrustCaseStatus, string> = {
   RECEIVED: '1. Recibido',
   PENDING_REVIEW: '2. Pendiente revisión',
@@ -166,6 +193,9 @@ export function App() {
   const [showManualLogin, setShowManualLogin] = useState(false);
   const [manualUser, setManualUser] = useState('semov.admin');
   const [manualPass, setManualPass] = useState('EdenEdomex2026!');
+  const [mfaDialogOpen, setMfaDialogOpen] = useState(false);
+  const [mfaStatus, setMfaStatus] = useState<MfaStatusSummary | null>(null);
+  const [pendingMfaChallenge, setPendingMfaChallenge] = useState<PendingMfaChallenge | null>(null);
 
   // Navegación y territorio
   const [activeModule, setActiveModule] = useState<ConsoleModuleId>('monitoring');
@@ -248,6 +278,16 @@ export function App() {
   const [auditEvents, setAuditEvents] = useState<ImmutableAuditEvent[]>([]);
   const [auditVerify, setAuditVerify] = useState<AuditChainVerificationResult | null>(null);
   const [gtfsPreview, setGtfsPreview] = useState<string | null>(null);
+  const [infraStatus, setInfraStatus] = useState<InfrastructureStatusSummary | null>(null);
+  const [pspProvider, setPspProvider] = useState<'stripe' | 'conekta'>('stripe');
+  const [pspAmountMxn, setPspAmountMxn] = useState(500);
+  const [createdCheckoutSession, setCreatedCheckoutSession] = useState<{
+    provider: string;
+    executionMode: string;
+    sessionId: string;
+    checkoutUrl: string;
+    amountMinorMxn: number;
+  } | null>(null);
 
   // Telemetría / WebSocket
   const [wsConnected, setWsConnected] = useState(false);
@@ -305,7 +345,7 @@ export function App() {
       setErrorBanner(null);
 
       try {
-        const [jurRes, orgRes, routesRes, liveRes, vehRes, shfRes, incRes, plansRes, tpRes] =
+        const [jurRes, orgRes, routesRes, liveRes, vehRes, shfRes, incRes, plansRes, tpRes, mfaRes] =
           await Promise.all([
             apiFetch<{
               regions: Jurisdiction[];
@@ -320,6 +360,7 @@ export function App() {
             apiFetch<{ incidents: Incident[] }>('/api/v1/incidents', undefined, sessionToken),
             apiFetch<{ plans: CommercialSubscriptionPlan[] }>('/api/v1/commercial/plans', undefined, sessionToken),
             apiFetch<ThroughputMetrics>('/api/v1/system/throughput-metrics', undefined, sessionToken),
+            apiFetch<MfaStatusSummary>('/api/v1/auth/mfa/status', undefined, sessionToken),
           ]);
 
         setRegions(jurRes.regions);
@@ -334,6 +375,7 @@ export function App() {
         setIncidents(incRes.incidents);
         setPlans(plansRes.plans);
         setMetrics(tpRes);
+        setMfaStatus(mfaRes);
 
         // Cargar módulos específicos según separación estricta de permisos RBAC/ABAC
         if (
@@ -375,7 +417,7 @@ export function App() {
           setMunicipalReport(null);
         }
 
-        const [tcRes, audRes, verRes] = await Promise.all([
+        const [tcRes, audRes, verRes, infraRes] = await Promise.all([
           apiFetch<{ cases: TrustSafetyCase[] }>('/api/v1/trust/cases', undefined, sessionToken),
           apiFetch<{ events: ImmutableAuditEvent[] }>('/api/v1/audit/events', undefined, sessionToken),
           apiFetch<{ valid: boolean; checkedCount: number; headHash: string; brokenAtEventId: number | null; verifiedAt: string }>(
@@ -383,9 +425,15 @@ export function App() {
             undefined,
             sessionToken,
           ),
+          apiFetch<InfrastructureStatusSummary>(
+            '/api/v1/system/infrastructure-status',
+            undefined,
+            sessionToken,
+          ),
         ]);
         setTrustCases(tcRes.cases);
         setAuditEvents(audRes.events);
+        setInfraStatus(infraRes);
         setAuditVerify({
           ...verRes,
           detail: verRes.valid
@@ -449,7 +497,19 @@ export function App() {
           const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
           throw new Error(errBody.detail || 'Credenciales inválidas');
         }
+        if (res.status === 202) {
+          const challenge = (await res.json()) as PendingMfaChallenge & { mfaRequired: boolean };
+          setPendingMfaChallenge({
+            mfaChallengeToken: challenge.mfaChallengeToken,
+            username: challenge.username,
+            role: challenge.role,
+            expiresInSeconds: challenge.expiresInSeconds,
+          });
+          setMfaDialogOpen(true);
+          return;
+        }
         const session = (await res.json()) as { accessToken: string; user: AuthenticatedUser };
+        setPendingMfaChallenge(null);
         setToken(session.accessToken);
         setUser(session.user);
         setShowManualLogin(false);
@@ -849,6 +909,40 @@ export function App() {
     }
   };
 
+  const handleCreatePspCheckout = async () => {
+    try {
+      const amountMinorMxn = Math.max(1000, Math.round(Number(pspAmountMxn) * 100));
+      const res = await apiFetch<{
+        checkoutSession: {
+          provider: string;
+          executionMode: string;
+          sessionId: string;
+          checkoutUrl: string;
+          amountMinorMxn: number;
+        };
+      }>('/api/v1/payments/psp/checkout-session', {
+        method: 'POST',
+        body: JSON.stringify({
+          provider: pspProvider,
+          purpose:
+            user?.role === 'ConcessionaireAdmin' || user?.role === 'StateAuthority'
+              ? 'SAAS_LICENSE_SUBSCRIPTION'
+              : 'WALLET_TOPUP',
+          amountMinorMxn,
+          idempotencyKey: `console-psp-${pspProvider}-${Date.now()}`,
+          organizationId: user?.organizationId ?? undefined,
+          planCode: licenses[0]?.planCode ?? 'FLEET_ENTERPRISE_PRO',
+        }),
+      });
+      setCreatedCheckoutSession(res.checkoutSession);
+      setStatusNotice(
+        `Sesión ${res.checkoutSession.provider.toUpperCase()} generada (${res.checkoutSession.sessionId}).`,
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Error al generar sesión PSP');
+    }
+  };
+
   const handleRefundTransaction = async (txId: string) => {
     try {
       await apiFetch(`/api/v1/payments/refund/${txId}`, { method: 'POST', body: '{}' });
@@ -1029,9 +1123,32 @@ export function App() {
               type="button"
               className="eden-btn-secondary px-2 py-1 text-xs"
               title="Autenticación manual con usuario y contraseña"
+              aria-label="Abrir formulario de autenticación manual"
               onClick={() => setShowManualLogin((s) => !s)}
             >
               <SignIn size={15} />
+            </button>
+            <button
+              type="button"
+              className="eden-btn-secondary flex items-center gap-1 px-2 py-1 text-xs"
+              title="Configurar o verificar autenticación multifactor (MFA TOTP)"
+              onClick={() => {
+                setPendingMfaChallenge(null);
+                setMfaDialogOpen(true);
+              }}
+              style={
+                mfaStatus?.mfaEnabled
+                  ? {
+                      borderColor: 'var(--accent-eden)',
+                      color: 'var(--accent-eden-ink)',
+                    }
+                  : undefined
+              }
+            >
+              <ShieldCheck size={15} weight={mfaStatus?.mfaEnabled ? 'fill' : 'regular'} />
+              <span className="hidden sm:inline">
+                {mfaStatus?.mfaEnabled ? 'MFA Activo' : 'MFA'}
+              </span>
             </button>
           </div>
 
@@ -1075,33 +1192,53 @@ export function App() {
         </div>
       </header>
 
-      {/* Modal compacto de Login Manual */}
+      {/* Formulario compacto de Login Manual */}
       {showManualLogin && (
         <div className="eden-panel z-40 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
+          <form
+            action="/api/v1/auth/login"
+            method="POST"
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void performLogin(manualUser, manualPass);
+            }}
+          >
             <LockKey size={15} style={{ color: 'var(--accent-eden)' }} />
             <span className="font-semibold">Inicio de sesión Ed25519:</span>
+            <label htmlFor="manual-login-user" className="font-medium">
+              Usuario
+            </label>
             <input
+              id="manual-login-user"
+              name="username"
+              type="text"
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               className="eden-input text-xs"
-              placeholder="Usuario"
               value={manualUser}
               onChange={(e) => setManualUser(e.target.value)}
+              required
             />
+            <label htmlFor="manual-login-pass" className="font-medium">
+              Contraseña
+            </label>
             <input
+              id="manual-login-pass"
+              name="password"
               type="password"
+              autoComplete="current-password"
               className="eden-input text-xs"
-              placeholder="Contraseña"
               value={manualPass}
               onChange={(e) => setManualPass(e.target.value)}
+              required
             />
-            <button
-              type="button"
-              className="eden-btn-primary text-xs"
-              onClick={() => performLogin(manualUser, manualPass)}
-            >
+            <button type="submit" className="eden-btn-primary text-xs" disabled={authLoading}>
               Autenticar
             </button>
-          </div>
+          </form>
           <button
             type="button"
             className="eden-btn-secondary px-2 py-1 text-xs"
@@ -2322,6 +2459,110 @@ export function App() {
                 </p>
               </div>
 
+              {/* Estado de Infraestructura Frente A: PostGIS RLS + Pasarelas PSP PCI-DSS */}
+              {infraStatus && (
+                <div className="eden-card flex flex-col gap-2 p-2.5 text-xs">
+                  <div className="flex items-center justify-between font-bold">
+                    <span>Infraestructura Productiva y Pasarelas PCI-DSS</span>
+                    <span
+                      className="eden-badge font-mono-num"
+                      style={{
+                        backgroundColor: 'var(--accent-eden-tint)',
+                        color: 'var(--accent-eden-ink)',
+                      }}
+                    >
+                      {infraStatus.storageDriver}
+                    </span>
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                    Política SQL: <span className="font-mono-num">{infraStatus.rlsPolicyMode}</span> · Stripe{' '}
+                    <span className="font-mono-num">{infraStatus.pspGateways.stripe.apiVersion}</span> · Conekta{' '}
+                    <span className="font-mono-num">{infraStatus.pspGateways.conekta.apiVersion}</span>
+                  </div>
+
+                  {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
+                    <form
+                      action="/api/v1/payments/psp/checkout-session"
+                      method="POST"
+                      className="flex flex-col gap-2 border-t pt-2"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleCreatePspCheckout();
+                      }}
+                    >
+                      <fieldset className="m-0 border-0 p-0">
+                        <legend className="mb-1 text-[11px] font-semibold">
+                          Proveedor certificado PCI-DSS Nivel 1
+                        </legend>
+                        <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="radio"
+                              id="psp-radio-stripe"
+                              name="psp_provider"
+                              value="stripe"
+                              checked={pspProvider === 'stripe'}
+                              onChange={() => setPspProvider('stripe')}
+                            />
+                            <label htmlFor="psp-radio-stripe">Stripe (Dynamic Methods)</label>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="radio"
+                              id="psp-radio-conekta"
+                              name="psp_provider"
+                              value="conekta"
+                              checked={pspProvider === 'conekta'}
+                              onChange={() => setPspProvider('conekta')}
+                            />
+                            <label htmlFor="psp-radio-conekta">Conekta (SPEI / OXXO)</label>
+                          </div>
+                        </div>
+                      </fieldset>
+
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="psp-amount-mxn" className="text-[11px] font-semibold">
+                          Importe a facturar (MXN)
+                        </label>
+                        <input
+                          id="psp-amount-mxn"
+                          name="amount_mxn"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="\d+"
+                          className="eden-input font-mono-num text-xs"
+                          value={pspAmountMxn}
+                          onChange={(e) => setPspAmountMxn(Number(e.target.value.replace(/\D/g, '') || '0'))}
+                          required
+                        />
+                      </div>
+
+                      <button type="submit" className="eden-btn-primary text-xs">
+                        Generar orden por ${Number(pspAmountMxn || 0).toFixed(2)} MXN
+                      </button>
+
+                      {createdCheckoutSession && (
+                        <div
+                          className="rounded p-2 text-[11px]"
+                          style={{
+                            backgroundColor: 'var(--surface-canvas)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          <div className="font-mono-num font-semibold">
+                            [{createdCheckoutSession.executionMode}] {createdCheckoutSession.sessionId}
+                          </div>
+                          <div className="truncate font-mono-num" style={{ color: 'var(--accent-eden-ink)' }}>
+                            {createdCheckoutSession.checkoutUrl}
+                          </div>
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </div>
+              )}
+
               {/* Verificador de Auditoría Inmutable SHA-256 */}
               <div
                 className="eden-card flex flex-col gap-1.5 p-2.5"
@@ -2577,6 +2818,37 @@ export function App() {
           )}
         </main>
       </div>
+
+      <MfaSecurityDialog
+        isOpen={mfaDialogOpen}
+        onClose={() => {
+          setMfaDialogOpen(false);
+          setPendingMfaChallenge(null);
+        }}
+        apiBase={API_BASE}
+        token={token}
+        user={user}
+        mfaStatus={mfaStatus}
+        pendingChallenge={pendingMfaChallenge}
+        onChallengeCompleted={async (session) => {
+          setPendingMfaChallenge(null);
+          setToken(session.accessToken);
+          setUser(session.user);
+          setShowManualLogin(false);
+          await loadScopedPlatformData(session.accessToken, session.user);
+          setStatusNotice(`Sesión autenticada con segundo factor MFA (${session.user.username}).`);
+        }}
+        onStatusChanged={async () => {
+          if (token) {
+            const nextStatus = await apiFetch<MfaStatusSummary>(
+              '/api/v1/auth/mfa/status',
+              undefined,
+              token,
+            );
+            setMfaStatus(nextStatus);
+          }
+        }}
+      />
     </div>
   );
 }
