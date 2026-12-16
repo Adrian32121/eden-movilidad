@@ -9,10 +9,13 @@ import type {
   Vehicle,
 } from '@eden/contracts';
 import { polylineLengthMeters, snapPointToPolyline } from '@eden/geo-engine';
-import { EDOMEX_STREET_GEOMETRIES } from './street-geometries.ts';
+import {
+  EDOMEX_REVERSE_STREET_GEOMETRIES,
+  EDOMEX_STREET_GEOMETRIES,
+} from './street-geometries.ts';
 
 export * from './municipalities.ts';
-export { EDOMEX_STREET_GEOMETRIES };
+export { EDOMEX_REVERSE_STREET_GEOMETRIES, EDOMEX_STREET_GEOMETRIES };
 
 // ============================================================================
 // 1. ORGANIZACIONES, ORGANISMOS PÚBLICOS Y CONCESIONARIOS DEL EDOMEX
@@ -178,6 +181,7 @@ function buildVariant(
   orderedStops: RawStopSeed[],
   coordinates: [number, number][],
   avgSpeedKmh: number,
+  snapStopsToRoadCurb = true,
 ): RouteVariant {
   const totalLengthM = Math.round(polylineLengthMeters(coordinates));
   const estimatedDurationMin = Math.max(
@@ -187,13 +191,15 @@ function buildVariant(
 
   const stops: RouteStopEntry[] = orderedStops.map((s, idx) => {
     const snap = snapPointToPolyline(s.lat, s.lon, coordinates);
+    const anchoredLat = snapStopsToRoadCurb ? Number(snap.snappedLat.toFixed(6)) : s.lat;
+    const anchoredLon = snapStopsToRoadCurb ? Number(snap.snappedLon.toFixed(6)) : s.lon;
     return {
       stopId: `stop-${routeCode.toLowerCase()}-${directionId}-${idx + 1}`,
       code: `${s.code}-${directionId === 0 ? 'A' : 'B'}`,
       name: s.name,
       sequence: idx + 1,
-      latitude: s.lat,
-      longitude: s.lon,
+      latitude: anchoredLat,
+      longitude: anchoredLon,
       distanceAlongRouteM:
         idx === 0 ? 0 : idx === orderedStops.length - 1 ? totalLengthM : Math.round(snap.distanceAlongRouteM),
       municipalitySlug: s.mun,
@@ -228,9 +234,15 @@ function buildVariant(
 }
 
 function createCatalogRoute(seed: RawRouteSeed): TransitRoute {
+  const isAerialCable = seed.mode === 'TELEFERICO_MEXICABLE';
   const streetGeometry = EDOMEX_STREET_GEOMETRIES[seed.id];
-  const forwardCoords = densifyPolylineFromStops(seed.stops, seed.waypoints ?? streetGeometry);
-  const reverseCoords = [...forwardCoords].reverse() as [number, number][];
+  const reverseStreetGeometry = EDOMEX_REVERSE_STREET_GEOMETRIES[seed.id];
+  const forwardCoords = isAerialCable
+    ? densifyPolylineFromStops(seed.stops)
+    : densifyPolylineFromStops(seed.stops, streetGeometry ?? seed.waypoints);
+  const reverseCoords = isAerialCable
+    ? ([...forwardCoords].reverse() as [number, number][])
+    : (reverseStreetGeometry ?? ([...forwardCoords].reverse() as [number, number][]));
   const reverseStops = [...seed.stops].reverse();
 
   const speedByMode: Record<TransitMode, number> = {
@@ -255,6 +267,7 @@ function createCatalogRoute(seed: RawRouteSeed): TransitRoute {
     seed.stops,
     forwardCoords,
     avgSpeed,
+    !isAerialCable,
   );
   const variantVuelta = buildVariant(
     seed.id,
@@ -264,6 +277,7 @@ function createCatalogRoute(seed: RawRouteSeed): TransitRoute {
     reverseStops,
     reverseCoords,
     avgSpeed,
+    !isAerialCable,
   );
 
   const municipalitySlugs = Array.from(new Set(seed.stops.map((s) => s.mun)));
@@ -841,16 +855,6 @@ const RAW_ROUTES_SEED: RawRouteSeed[] = [
     operatingHours: '05:00 - 23:30',
     corridorBufferM: 110,
     notes: 'Derrotero de combis concesionadas alimentadoras de Mexibús L1, L2 y L4 en Ecatepec.',
-    waypoints: [
-      [-99.0512, 19.5992],
-      [-99.0462, 19.6025],
-      [-99.0384, 19.5968],
-      [-99.0298, 19.5895],
-      [-99.0168, 19.5824],
-      [-99.0132, 19.5975],
-      [-99.0094, 19.6104],
-      [-99.0061, 19.6228],
-    ],
     stops: [
       { code: 'CMBE-01', name: 'San Cristóbal Centro Ecatepec', lat: 19.5992, lon: -99.0512, mun: 'ecatepec', terminal: true },
       { code: 'CMBE-02', name: 'Puente de Fierro Vía Morelos', lat: 19.6025, lon: -99.0462, mun: 'ecatepec', transfer: true, transferNotes: 'Mexibús L2 / L4' },
@@ -879,17 +883,6 @@ const RAW_ROUTES_SEED: RawRouteSeed[] = [
     operatingHours: '04:45 - 23:30',
     corridorBufferM: 110,
     notes: 'Ruta troncal de microbuses concesionados del oriente mexiquense.',
-    waypoints: [
-      [-99.0722, 19.4153],
-      [-99.0585, 19.4122],
-      [-99.0445, 19.4092],
-      [-99.0295, 19.4048],
-      [-99.0148, 19.4006],
-      [-99.0045, 19.3978],
-      [-98.9952, 19.3948],
-      [-98.9868, 19.3785],
-      [-98.9776, 19.3606],
-    ],
     stops: [
       { code: 'MICN-01', name: 'CETRAM Pantitlán Andén Edomex', lat: 19.4153, lon: -99.0722, mun: 'nezahualcoyotl', terminal: true, transfer: true },
       { code: 'MICN-02', name: 'Palacio Municipal Nezahualcóyotl', lat: 19.4006, lon: -99.0148, mun: 'nezahualcoyotl', transfer: true },
@@ -917,16 +910,6 @@ const RAW_ROUTES_SEED: RawRouteSeed[] = [
     frequencyOffPeakMin: 8,
     operatingHours: '05:30 - 22:30',
     corridorBufferM: 110,
-    waypoints: [
-      [-99.6766, 19.2839],
-      [-99.6665, 19.2822],
-      [-99.6588, 19.2806],
-      [-99.6512, 19.2789],
-      [-99.6428, 19.2774],
-      [-99.6225, 19.2725],
-      [-99.6042, 19.2618],
-      [-99.5968, 19.2562],
-    ],
     stops: [
       { code: 'CMBT-01', name: 'Ciudad Universitaria Coatepec', lat: 19.2839, lon: -99.6766, mun: 'toluca', terminal: true },
       { code: 'CMBT-02', name: 'Glorieta Colón Toluca', lat: 19.2806, lon: -99.6588, mun: 'toluca' },
@@ -954,15 +937,6 @@ const RAW_ROUTES_SEED: RawRouteSeed[] = [
     frequencyOffPeakMin: 7,
     operatingHours: '04:45 - 23:30',
     corridorBufferM: 115,
-    waypoints: [
-      [-99.2158, 19.4596],
-      [-99.2248, 19.4682],
-      [-99.2345, 19.4754],
-      [-99.2292, 19.4865],
-      [-99.2242, 19.4968],
-      [-99.2115, 19.5184],
-      [-99.1950, 19.5398],
-    ],
     stops: [
       { code: 'MICP-01', name: 'CETRAM Cuatro Caminos (Toreo)', lat: 19.4596, lon: -99.2158, mun: 'naucalpan', terminal: true, transfer: true },
       { code: 'MICP-02', name: 'San Bartolo Naucalpan Centro', lat: 19.4754, lon: -99.2345, mun: 'naucalpan' },

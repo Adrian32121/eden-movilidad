@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BatteryCharging,
-  Broadcast,
   Bus,
+  CaretDown,
+  CaretUp,
   CheckCircle,
   CloudArrowUp,
   CloudSlash,
@@ -19,20 +20,25 @@ import {
   SignOut,
   Stop,
   Sun,
-  UserCircle,
   Warning,
 } from '@phosphor-icons/react';
-import type {
-  AuthenticatedUser,
-  EdomexRegionCode,
-  LedgerTransactionEntry,
-  Shift,
-  TelemetryBatchResponse,
-  TransitRoute,
-  TrustSafetyCase,
-  Vehicle,
+import {
+  type AuthenticatedUser,
+  FLEET_VISUAL_KIND_LABELS,
+  type LedgerTransactionEntry,
+  resolveFleetVisualKind,
+  type Shift,
+  type TelemetryBatchResponse,
+  type TransitRoute,
+  type TrustSafetyCase,
+  type Vehicle,
 } from '@eden/contracts';
 import { polylineLengthMeters, samplePointAlongPolyline } from '@eden/geo-engine';
+import {
+  humanizeMotionProfileState,
+  humanizeTrustStatus,
+  VehicleStudioRender,
+} from '@eden/ui-3d-fleet';
 import { DriverMap, type DriverPositionMarker } from './components/DriverMap.tsx';
 import {
   CABIN_OPERATOR_PRESETS,
@@ -89,6 +95,7 @@ export function App() {
   const [catalogScope, setCatalogScope] = useState<'CONCESSION' | 'ALL_EDOMEX'>('ALL_EDOMEX');
   const [regionFilter, setRegionFilter] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<CabinTab>('routes');
+  const [cabinSheetExpanded, setCabinSheetExpanded] = useState(true);
 
   // Estado de jornada, cabina cero distracción, GPS y ahorro de energía/datos
   const [activeShift, setActiveShift] = useState<Shift | null>(null);
@@ -682,716 +689,760 @@ export function App() {
     });
   }, [catalogScope, regionFilter, routes, user?.organizationId]);
 
+  const selectedVisualKind = useMemo(
+    () => resolveFleetVisualKind(selectedVehicle?.vehicleType ?? 'BUS_STANDARD', selectedRoute?.mode),
+    [selectedRoute?.mode, selectedVehicle?.vehicleType],
+  );
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden select-none">
-      {/* CABECERA COMPACTA DE CABINA */}
-      <header className="cabin-panel z-30 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-9 w-9 items-center justify-center rounded-lg font-bold text-white"
-            style={{ backgroundColor: 'var(--accent-eden)' }}
-          >
-            <NavigationArrow size={20} weight="fill" />
+    <div className="relative h-screen w-screen overflow-hidden select-none">
+      {/* LIENZO CARTOGRÁFICO 3D DE BORDE A BORDE (100VW × 100VH) */}
+      <div className="fixed inset-0 z-0">
+        <DriverMap
+          theme={theme}
+          routes={routes}
+          selectedRoute={selectedRoute}
+          vehicleType={selectedVehicle?.vehicleType}
+          directionId={directionId}
+          driverPosition={driverPos}
+          followCabin={followCabin}
+          onSelectRoute={(rId) => {
+            if (!isMovingInService) setSelectedRouteId(rId);
+          }}
+        />
+      </div>
+
+      {/* CÁPSULA SUPERIOR FLOTANTE DE VIDRIO AHUMADO DE CABINA */}
+      <header className="pointer-events-none fixed inset-x-3 top-3 z-30 flex flex-col items-center gap-2">
+        <div className="cabin-panel pointer-events-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2.5 rounded-[24px] px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <div
+              className="flex h-10 w-10 items-center justify-center rounded-2xl font-bold text-white shadow-sm"
+              style={{ backgroundColor: 'var(--accent-eden)' }}
+            >
+              <NavigationArrow size={20} weight="fill" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-extrabold tracking-tight">CABINA OPERADOR EDOMEX</span>
+                <span
+                  className="rounded-full px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold"
+                  style={{
+                    backgroundColor: activeShift
+                      ? 'var(--accent-eden-soft)'
+                      : 'var(--surface-elevated)',
+                    color: activeShift ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+                  }}
+                >
+                  {activeShift ? 'En servicio · GPS activo' : 'Fuera de turno · GPS apagado'}
+                </span>
+              </div>
+              <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                {user?.fullName ?? activePreset.operator.fullName} ·{' '}
+                {FLEET_VISUAL_KIND_LABELS[selectedVisualKind]}{' '}
+                <strong className="font-mono-tabular">{selectedVehicle?.economicNumber}</strong>
+              </div>
+            </div>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold tracking-tight">CABINA OPERADOR EDOMEX</span>
-              <span
-                className="rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-bold"
-                style={{
-                  backgroundColor: activeShift
-                    ? 'var(--accent-eden-soft)'
-                    : 'var(--surface-elevated)',
-                  color: activeShift ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+
+          {/* Controles rápidos flotantes: Operador, Seguir 3D, Offline Store-and-Forward y Tema */}
+          <div className="flex flex-wrap items-center gap-2">
+            {!activeShift && (
+              <select
+                aria-label="Cambiar operador de cabina"
+                className="cabin-elevated rounded-xl px-2.5 py-1.5 text-xs font-semibold"
+                value={activePreset.presetKey}
+                onChange={(e) => {
+                  const found = CABIN_OPERATOR_PRESETS.find((p) => p.presetKey === e.target.value);
+                  if (found) void loginWithPreset(found);
                 }}
               >
-                {activeShift ? 'EN SERVICIO · GPS ACTIVO' : 'FUERA DE TURNO · GPS APAGADO'}
-              </span>
-            </div>
-            <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-              {user?.fullName ?? activePreset.operator.fullName} · Unidad{' '}
-              <strong className="font-mono-tabular">{selectedVehicle?.economicNumber}</strong>
-            </div>
+                {CABIN_OPERATOR_PRESETS.map((p) => (
+                  <option key={p.presetKey} value={p.presetKey}>
+                    {p.quickLabel} ({p.regionLabel})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setFollowCabin((f) => !f)}
+              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+              style={{
+                backgroundColor: followCabin ? 'var(--accent-eden-soft)' : 'var(--surface-elevated)',
+                color: followCabin ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+                border: `1px solid ${followCabin ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+              }}
+            >
+              <Compass size={16} weight={followCabin ? 'fill' : 'regular'} />
+              {followCabin ? 'Cámara 3D Activa' : 'Cámara Libre'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSimulateOffline((v) => !v)}
+              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+              style={{
+                backgroundColor: simulateOffline
+                  ? 'var(--status-warning-soft)'
+                  : 'var(--surface-elevated)',
+                color: simulateOffline ? 'var(--status-warning)' : 'var(--ink-primary)',
+                border: `1px solid ${simulateOffline ? 'var(--status-warning)' : 'var(--border-strong)'}`,
+              }}
+            >
+              {simulateOffline ? <CloudSlash size={16} /> : <CloudArrowUp size={16} />}
+              {simulateOffline
+                ? `Sin Red · Cola (${outboxDepth})`
+                : `En Línea · -${bwStats.savedPercentage}% datos`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
+              aria-label="Alternar modo nocturno o solar de cabina"
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
           </div>
         </div>
 
-        {/* Controles rápidos: Presets de Operador (cuando detenido), Simulador Offline y Tema */}
-        <div className="flex flex-wrap items-center gap-2">
-          {!activeShift && (
-            <select
-              aria-label="Cambiar operador de prueba rápida"
-              className="cabin-elevated rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-              value={activePreset.presetKey}
-              onChange={(e) => {
-                const found = CABIN_OPERATOR_PRESETS.find((p) => p.presetKey === e.target.value);
-                if (found) void loginWithPreset(found);
+        {/* Aviso discreto flotante */}
+        {(errorBanner || statusBanner || sosDiscreteAck) && (
+          <div
+            className="cabin-panel pointer-events-auto flex w-full max-w-3xl items-center justify-between rounded-2xl px-4 py-2 text-xs font-semibold"
+            style={{
+              borderColor: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
+              color: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
+            }}
+          >
+            <span>{errorBanner ?? sosDiscreteAck ?? statusBanner}</span>
+            <button
+              type="button"
+              className="ml-3 cursor-pointer border-0 bg-transparent text-xs font-bold"
+              style={{ color: 'inherit' }}
+              onClick={() => {
+                setErrorBanner(null);
+                setStatusBanner(null);
+                setSosDiscreteAck(null);
               }}
             >
-              {CABIN_OPERATOR_PRESETS.map((p) => (
-                <option key={p.presetKey} value={p.presetKey}>
-                  {p.quickLabel} ({p.regionLabel})
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setSimulateOffline((v) => !v)}
-            className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold"
-            style={{
-              backgroundColor: simulateOffline
-                ? 'var(--status-warning-soft)'
-                : 'var(--surface-elevated)',
-              color: simulateOffline ? 'var(--status-warning)' : 'var(--ink-primary)',
-              border: `1px solid ${simulateOffline ? 'var(--status-warning)' : 'var(--border-strong)'}`,
-            }}
-          >
-            {simulateOffline ? <CloudSlash size={16} /> : <CloudArrowUp size={16} />}
-            {simulateOffline
-              ? `Sin Red · Cola (${outboxDepth})`
-              : `En Línea · -${bwStats.savedPercentage}% datos`}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-lg px-2.5"
-            aria-label="Alternar modo nocturno o solar de cabina"
-          >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-        </div>
+              Entendido
+            </button>
+          </div>
+        )}
       </header>
 
-      {/* Avisos discretos */}
-      {(errorBanner || statusBanner || sosDiscreteAck) && (
-        <div
-          className="z-30 flex items-center justify-between border-b px-4 py-1.5 text-xs font-semibold"
-          style={{
-            backgroundColor: errorBanner
-              ? 'var(--status-critical-soft)'
-              : 'var(--accent-eden-soft)',
-            color: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <span>{errorBanner ?? sosDiscreteAck ?? statusBanner}</span>
-          <button
-            type="button"
-            className="ml-3 cursor-pointer border-0 bg-transparent text-xs font-bold"
-            style={{ color: 'inherit' }}
-            onClick={() => {
-              setErrorBanner(null);
-              setStatusBanner(null);
-              setSosDiscreteAck(null);
-            }}
-          >
-            OK
-          </button>
-        </div>
-      )}
-
-      {/* DISTRIBUCIÓN PRINCIPAL: PANEL DE CABINA + MAPA CON LÍNEAS VIALES */}
-      <div className="relative flex flex-1 flex-col overflow-hidden md:flex-row">
-        {/* PANEL IZQUIERDO: CAMBIA AUTOMÁTICAMENTE A HUD CERO DISTRACCIÓN EN MOVIMIENTO */}
-        <aside className="cabin-panel cabin-scroll z-20 flex max-h-[48vh] w-full shrink-0 flex-col overflow-y-auto border-b p-3 md:max-h-none md:w-[390px] md:border-r md:border-b-0 lg:w-[410px]">
-          {isMovingInService && activeShift ? (
-            /* ================================================================
-               HUD DE CONDUCCIÓN CERO DISTRACCIÓN (UNIDADES EN MOVIMIENTO > 5 KM/H)
-               Controles táctiles >= 60px, sin formularios ni listas distractivas
-               ================================================================ */
-            <div className="flex flex-1 flex-col justify-between gap-3">
-              <div className="cabin-elevated rounded-xl p-3.5">
-                <div className="flex items-center justify-between">
+      {/* PANEL FLOTANTE DE CABINA: HUD CERO DISTRACCIÓN EN MARCHA O SHEET COLAPSABLE EN PARADA */}
+      <aside className="cabin-panel cabin-scroll pointer-events-auto fixed bottom-3 left-3 right-3 z-20 flex max-h-[54vh] flex-col overflow-y-auto rounded-[26px] p-4 md:top-24 md:right-auto md:bottom-4 md:max-h-[calc(100vh-7rem)] md:w-[405px]">
+        {isMovingInService && activeShift ? (
+          /* ================================================================
+             HUD DE CONDUCCIÓN CERO DISTRACCIÓN (UNIDADES EN MOVIMIENTO > 5 KM/H)
+             Métricas Hero 48px Outfit + Controles táctiles >= 60px
+             ================================================================ */
+          <div className="flex flex-1 flex-col justify-between gap-3.5">
+            <div className="cabin-elevated rounded-2xl p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <span
-                    className="rounded-md px-2.5 py-1 font-mono-tabular text-sm font-extrabold text-white"
+                    className="rounded-lg px-2.5 py-1 font-mono-tabular text-sm font-extrabold text-white"
                     style={{ backgroundColor: `#${activeShift.routeColorHex}` }}
                   >
                     {activeShift.routeCode}
                   </span>
-                  <span
-                    className="rounded-md px-2 py-1 font-mono-tabular text-xs font-bold"
-                    style={{
-                      backgroundColor: driverPos?.isOffRoute
-                        ? 'var(--status-critical-soft)'
-                        : 'var(--accent-eden-soft)',
-                      color: driverPos?.isOffRoute
-                        ? 'var(--status-critical)'
-                        : 'var(--accent-eden)',
-                    }}
-                  >
-                    {driverPos?.isOffRoute
-                      ? `DESVÍO DE RUTA (${Math.round(guidance?.offRouteDistanceM ?? 180)} m)`
-                      : 'EN CORREDOR AUTORIZADO'}
-                  </span>
+                  <VehicleStudioRender
+                    kind={selectedVisualKind}
+                    accentHex={`#${activeShift.routeColorHex}`}
+                    size="sm"
+                  />
                 </div>
-
-                <div className="mt-3 flex items-baseline justify-between">
-                  <div>
-                    <div className="text-xs uppercase" style={{ color: 'var(--ink-secondary)' }}>
-                      Próxima Parada Oficial
-                    </div>
-                    <div className="text-lg font-extrabold leading-tight">
-                      {guidance?.nextStop?.name ?? activeShift.headsign}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono-tabular">
-                    <div className="text-2xl font-extrabold">
-                      {Math.round(driverPos?.speedKmh ?? 0)}
-                      <span className="ml-1 text-xs font-normal">km/h</span>
-                    </div>
-                    {guidance?.etaNextStopSeconds !== null && guidance?.etaNextStopSeconds !== undefined && (
-                      <div className="text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
-                        ETA {Math.max(1, Math.round(guidance.etaNextStopSeconds / 60))} min (
-                        {guidance.distanceToNextStopM} m)
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Estado de ahorro energético y cola Store-and-Forward */}
-              <div className="cabin-elevated flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <BatteryCharging size={18} style={{ color: 'var(--accent-eden)' }} />
-                  <div>
-                    <div className="font-bold">Perfil {motionProfile.label}</div>
-                    <div style={{ color: 'var(--ink-secondary)' }}>{motionProfile.powerDetail}</div>
-                  </div>
-                </div>
-                <div className="text-right font-mono-tabular">
-                  <div className="font-bold">Cola: {outboxDepth}</div>
-                  <div style={{ color: 'var(--accent-eden)' }}>
-                    {(bwStats.savedBytes / 1024).toFixed(1)} KB ahorrados
-                  </div>
-                </div>
-              </div>
-
-              {/* Botonera gigante de cabina (>= 60px) */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsPausedAtStop(true)}
-                  className="cabin-btn cabin-drive-btn cabin-elevated flex cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-bold"
-                >
-                  <Pause size={20} weight="fill" />
-                  Detener en Parada
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSimulateDeviation((d) => !d)}
-                  className="cabin-btn cabin-drive-btn flex cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold"
+                <span
+                  className="rounded-full px-2.5 py-1 font-mono-tabular text-[11px] font-bold"
                   style={{
-                    backgroundColor: simulateDeviation
-                      ? 'var(--status-warning-soft)'
-                      : 'var(--surface-elevated)',
-                    color: simulateDeviation ? 'var(--status-warning)' : 'var(--ink-primary)',
-                    border: '1px solid var(--border-strong)',
+                    backgroundColor: driverPos?.isOffRoute
+                      ? 'var(--status-critical-soft)'
+                      : 'var(--accent-eden-soft)',
+                    color: driverPos?.isOffRoute
+                      ? 'var(--status-critical)'
+                      : 'var(--accent-eden)',
                   }}
                 >
-                  <Warning size={18} />
-                  {simulateDeviation ? 'Volver a Ruta' : 'Probar Desvío'}
-                </button>
-
-                {/* Botón SOS Discreto Silencioso */}
-                <button
-                  type="button"
-                  onClick={handleDiscreteCabinSos}
-                  className="cabin-btn cabin-drive-btn col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold"
-                  style={{
-                    backgroundColor: 'var(--status-critical-soft)',
-                    color: 'var(--status-critical)',
-                    border: '1px solid var(--status-critical)',
-                  }}
-                >
-                  <ShieldWarning size={22} weight="fill" />
-                  SOS DISCRETO SILENCIOSO (PRIORIDAD C5)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleEndShift}
-                  className="cabin-btn cabin-drive-btn cabin-elevated col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold"
-                >
-                  <Stop size={18} weight="fill" />
-                  Finalizar Jornada y Apagar GPS
-                </button>
+                  {driverPos?.isOffRoute
+                    ? `Desvío vial (${Math.round(guidance?.offRouteDistanceM ?? 180)} m)`
+                    : 'En corredor autorizado'}
+                </span>
               </div>
-            </div>
-          ) : (
-            /* ================================================================
-               MODO UNIDAD DETENIDA / PREPARACIÓN DE SERVICIO
-               Catálogo completo de líneas en mapa, Validador QR/NFC y Derecho de Réplica
-               ================================================================ */
-            <div className="flex flex-col gap-3">
-              {/* Tarjeta de Apertura o Reanudación de Servicio */}
-              <div className="cabin-elevated flex flex-col gap-2.5 rounded-xl p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase" style={{ color: 'var(--ink-secondary)' }}>
-                    {activeShift ? 'Unidad Detenida en Parada' : 'Configuración de Jornada'}
-                  </span>
-                  {selectedRoute && (
-                    <span
-                      className="rounded px-2 py-0.5 font-mono-tabular text-xs font-bold text-white"
-                      style={{ backgroundColor: `#${selectedRoute.colorHex}` }}
-                    >
-                      {selectedRoute.code} · ${selectedRoute.fareMxn.toFixed(2)}
-                    </span>
+
+              <div className="mt-4 flex items-end justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: 'var(--ink-secondary)' }}>
+                    Próxima parada oficial
+                  </div>
+                  <div className="mt-0.5 truncate text-lg font-extrabold leading-tight">
+                    {guidance?.nextStop?.name ?? activeShift.headsign}
+                  </div>
+                  {guidance?.etaNextStopSeconds !== null && guidance?.etaNextStopSeconds !== undefined && (
+                    <div className="mt-1 text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
+                      Llegada estimada en {Math.max(1, Math.round(guidance.etaNextStopSeconds / 60))} min ·{' '}
+                      {guidance.distanceToNextStopM} m
+                    </div>
                   )}
                 </div>
 
-                {!activeShift ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          Unidad Vinculada
-                        </label>
-                        <select
-                          className="cabin-panel w-full rounded-lg px-2 py-2 text-xs font-semibold"
-                          value={selectedVehicleId}
-                          onChange={(e) => setSelectedVehicleId(e.target.value)}
-                        >
-                          {vehicles.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.economicNumber} ({v.licensePlate})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          Origen GPS
-                        </label>
-                        <select
-                          className="cabin-panel w-full rounded-lg px-2 py-2 text-xs font-semibold"
-                          value={gpsSource}
-                          onChange={(e) =>
-                            setGpsSource(
-                              e.target.value as 'CONTROLLED_ROUTE_TEST' | 'HARDWARE_GNSS',
-                            )
-                          }
-                        >
-                          <option value="CONTROLLED_ROUTE_TEST">Corredor Vial OSM</option>
-                          <option value="HARDWARE_GNSS">GNSS Hardware Real</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDirectionId(0)}
-                        className="cabin-btn cursor-pointer rounded-lg px-2 py-1.5 text-xs font-bold"
-                        style={{
-                          backgroundColor:
-                            directionId === 0 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
-                          color: directionId === 0 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                          border: `1px solid ${directionId === 0 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
-                        }}
-                      >
-                        Sentido Ida
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDirectionId(1)}
-                        className="cabin-btn cursor-pointer rounded-lg px-2 py-1.5 text-xs font-bold"
-                        style={{
-                          backgroundColor:
-                            directionId === 1 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
-                          color: directionId === 1 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                          border: `1px solid ${directionId === 1 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
-                        }}
-                      >
-                        Sentido Vuelta
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleStartShift}
-                      className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white"
-                      style={{ backgroundColor: 'var(--accent-eden)' }}
-                    >
-                      <Play size={18} weight="fill" />
-                      Iniciar Servicio en {selectedRoute?.code ?? 'Línea'}
-                    </button>
-                  </>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsPausedAtStop(false)}
-                      className="cabin-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-extrabold text-white"
-                      style={{ backgroundColor: 'var(--accent-eden)' }}
-                    >
-                      <Play size={16} weight="fill" />
-                      Reanudar Marcha
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleEndShift}
-                      className="cabin-btn cabin-panel flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold"
-                    >
-                      <SignOut size={16} />
-                      Cerrar Jornada
-                    </button>
+                <div className="text-right">
+                  <div className="font-display-hero text-[48px]">
+                    {Math.round(driverPos?.speedKmh ?? 0)}
                   </div>
+                  <div className="font-mono-tabular text-[11px] font-semibold" style={{ color: 'var(--ink-secondary)' }}>
+                    km/h reales
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Estado humanizado de ahorro energético y cola Store-and-Forward */}
+            <div className="cabin-elevated flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <BatteryCharging size={20} style={{ color: 'var(--accent-eden)' }} />
+                <div>
+                  <div className="font-bold">{humanizeMotionProfileState(motionProfile.state)}</div>
+                  <div style={{ color: 'var(--ink-secondary)' }}>{motionProfile.powerDetail}</div>
+                </div>
+              </div>
+              <div className="text-right font-mono-tabular">
+                <div className="font-bold">Cola: {outboxDepth}</div>
+                <div style={{ color: 'var(--accent-eden)' }}>
+                  {(bwStats.savedBytes / 1024).toFixed(1)} KB ahorrados
+                </div>
+              </div>
+            </div>
+
+            {/* Botonera gigante de cabina (>= 60px) */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsPausedAtStop(true)}
+                className="cabin-btn cabin-drive-btn cabin-elevated flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 text-sm font-bold"
+              >
+                <Pause size={20} weight="fill" />
+                Detener en Parada
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSimulateDeviation((d) => !d)}
+                className="cabin-btn cabin-drive-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 text-xs font-bold"
+                style={{
+                  backgroundColor: simulateDeviation
+                    ? 'var(--status-warning-soft)'
+                    : 'var(--surface-elevated)',
+                  color: simulateDeviation ? 'var(--status-warning)' : 'var(--ink-primary)',
+                  border: '1px solid var(--border-strong)',
+                }}
+              >
+                <Warning size={18} />
+                {simulateDeviation ? 'Volver a Ruta' : 'Probar Desvío'}
+              </button>
+
+              {/* Botón SOS Discreto Silencioso */}
+              <button
+                type="button"
+                onClick={handleDiscreteCabinSos}
+                className="cabin-btn cabin-drive-btn col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold"
+                style={{
+                  backgroundColor: 'var(--status-critical-soft)',
+                  color: 'var(--status-critical)',
+                  border: '1px solid var(--status-critical)',
+                }}
+              >
+                <ShieldWarning size={22} weight="fill" />
+                SOS DISCRETO SILENCIOSO (PRIORIDAD C5)
+              </button>
+
+              <button
+                type="button"
+                onClick={handleEndShift}
+                className="cabin-btn cabin-drive-btn cabin-elevated col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold"
+              >
+                <Stop size={18} weight="fill" />
+                Finalizar Jornada y Apagar GPS
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* ================================================================
+             MODO UNIDAD DETENIDA / PREPARACIÓN DE SERVICIO CON DIVULGACIÓN PROGRESIVA
+             ================================================================ */
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <VehicleStudioRender
+                  kind={selectedVisualKind}
+                  accentHex={selectedRoute ? `#${selectedRoute.colorHex}` : '#14B89A'}
+                  size="md"
+                />
+                <div>
+                  <div className="text-xs font-bold tracking-wide uppercase" style={{ color: 'var(--ink-secondary)' }}>
+                    {activeShift ? 'Unidad detenida en parada' : 'Preparación de servicio'}
+                  </div>
+                  <div className="text-sm font-extrabold">
+                    {FLEET_VISUAL_KIND_LABELS[selectedVisualKind]} · {selectedVehicle?.economicNumber}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCabinSheetExpanded((v) => !v)}
+                className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
+                aria-label={cabinSheetExpanded ? 'Contraer panel de cabina' : 'Expandir panel de cabina'}
+              >
+                {cabinSheetExpanded ? <CaretDown size={16} /> : <CaretUp size={16} />}
+              </button>
+            </div>
+
+            {/* Tarjeta de Apertura o Reanudación de Servicio */}
+            <div className="cabin-elevated flex flex-col gap-2.5 rounded-2xl p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold" style={{ color: 'var(--ink-secondary)' }}>
+                  Corredor asignado
+                </span>
+                {selectedRoute && (
+                  <span
+                    className="rounded-lg px-2 py-0.5 font-mono-tabular text-xs font-bold text-white"
+                    style={{ backgroundColor: `#${selectedRoute.colorHex}` }}
+                  >
+                    {selectedRoute.code} · ${selectedRoute.fareMxn.toFixed(2)} MXN
+                  </span>
                 )}
               </div>
 
-              {/* Pestañas disponibles con unidad detenida */}
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: 'routes', label: 'Líneas', icon: Path },
-                    { id: 'validator', label: 'Cobro QR', icon: QrCode },
-                    { id: 'trust', label: 'Aclarar', icon: Gavel },
-                    { id: 'telemetry', label: 'Ahorro', icon: Lightning },
-                  ] as const
-                ).map((t) => {
-                  const Icon = t.icon;
-                  const active = activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setActiveTab(t.id)}
-                      className="cabin-btn flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-bold"
-                      style={{
-                        backgroundColor: active
-                          ? 'var(--accent-eden-soft)'
-                          : 'var(--surface-elevated)',
-                        color: active ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                        border: `1px solid ${active ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
-                      }}
-                    >
-                      <Icon size={16} />
-                      {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* TAB 1: CATÁLOGO VISUAL DE LÍNEAS EDOMEX PARA EL CONDUCTOR */}
-              {activeTab === 'routes' && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setCatalogScope('ALL_EDOMEX')}
-                      className="flex-1 cursor-pointer rounded-md py-1.5 text-xs font-bold"
-                      style={{
-                        backgroundColor:
-                          catalogScope === 'ALL_EDOMEX'
-                            ? 'var(--accent-eden)'
-                            : 'var(--surface-elevated)',
-                        color: catalogScope === 'ALL_EDOMEX' ? '#fff' : 'var(--ink-secondary)',
-                      }}
-                    >
-                      Todo Edomex ({routes.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCatalogScope('CONCESSION')}
-                      className="flex-1 cursor-pointer rounded-md py-1.5 text-xs font-bold"
-                      style={{
-                        backgroundColor:
-                          catalogScope === 'CONCESSION'
-                            ? 'var(--accent-eden)'
-                            : 'var(--surface-elevated)',
-                        color: catalogScope === 'CONCESSION' ? '#fff' : 'var(--ink-secondary)',
-                      }}
-                    >
-                      Mi Concesionaria
-                    </button>
+              {!activeShift ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                        Unidad Vinculada
+                      </label>
+                      <select
+                        className="cabin-panel w-full rounded-xl px-2 py-2 text-xs font-semibold"
+                        value={selectedVehicleId}
+                        onChange={(e) => setSelectedVehicleId(e.target.value)}
+                      >
+                        {vehicles.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.economicNumber} ({v.licensePlate})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                        Origen de Señal GPS
+                      </label>
+                      <select
+                        className="cabin-panel w-full rounded-xl px-2 py-2 text-xs font-semibold"
+                        value={gpsSource}
+                        onChange={(e) =>
+                          setGpsSource(
+                            e.target.value as 'CONTROLLED_ROUTE_TEST' | 'HARDWARE_GNSS',
+                          )
+                        }
+                      >
+                        <option value="CONTROLLED_ROUTE_TEST">Recorrido sobre Corredor Vial</option>
+                        <option value="HARDWARE_GNSS">Antena GPS Física del Dispositivo</option>
+                      </select>
+                    </div>
                   </div>
 
-                  <select
-                    aria-label="Filtrar líneas por región"
-                    className="cabin-elevated rounded-lg px-2.5 py-2 text-xs"
-                    value={regionFilter}
-                    onChange={(e) => setRegionFilter(e.target.value)}
-                  >
-                    <option value="ALL">Todas las 6 Macro-Regiones Edomex</option>
-                    {Object.entries(REGION_LABELS).map(([code, name]) => (
-                      <option key={code} value={code}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <div className="flex flex-col gap-1.5">
-                    {displayedRoutes.map((r) => {
-                      const isSel = r.id === selectedRouteId;
-                      const v =
-                        r.variants.find((vr) => vr.directionId === directionId) ?? r.variants[0]!;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setSelectedRouteId(r.id)}
-                          className="cabin-elevated flex cursor-pointer flex-col gap-1 rounded-xl p-2.5 text-left"
-                          style={{
-                            borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
-                            borderWidth: isSel ? '2px' : '1px',
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="rounded px-2 py-0.5 font-mono-tabular text-xs font-extrabold text-white"
-                                style={{ backgroundColor: `#${r.colorHex}` }}
-                              >
-                                {r.code}
-                              </span>
-                              <span className="truncate text-xs font-bold">{r.shortName}</span>
-                            </div>
-                            <span className="font-mono-tabular text-xs font-bold">
-                              ${r.fareMxn.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                            {TRANSIT_MODE_LABELS[r.mode]} · {v.headsign}
-                          </div>
-                          <div className="flex items-center justify-between font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                            <span>
-                              {v.stops.length} paradas · {(v.totalLengthM / 1000).toFixed(1)} km
-                            </span>
-                            <span>{r.operatingHours}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: VALIDADOR DE PASAJE QR ED25519 Y TARJETA NFC A BORDO */}
-              {activeTab === 'validator' && (
-                <div className="cabin-elevated flex flex-col gap-2.5 rounded-xl p-3">
-                  <div className="text-xs font-bold">
-                    Validador de Abordaje QR Dinámico Ed25519 / NFC
-                  </div>
-                  <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Pegue el código <span className="font-mono-tabular">EDENQR1.*</span> generado en la
-                    App Ciudadana o valide con tarjeta sin contacto. Opera con antifraude incluso en tramos sin red.
-                  </p>
-                  <input
-                    className="cabin-panel rounded-lg px-2.5 py-2 font-mono-tabular text-xs"
-                    placeholder="Pegar cadena EDENQR1..."
-                    value={qrInput}
-                    onChange={(e) => setQrInput(e.target.value)}
-                  />
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => handleValidateFare('QR_DYNAMIC')}
-                      className="cabin-btn cursor-pointer rounded-lg px-3 py-2 text-xs font-extrabold text-white"
-                      style={{ backgroundColor: 'var(--accent-eden)' }}
+                      onClick={() => setDirectionId(0)}
+                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold"
+                      style={{
+                        backgroundColor:
+                          directionId === 0 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
+                        color: directionId === 0 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+                        border: `1px solid ${directionId === 0 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+                      }}
                     >
-                      Validar Pase QR
+                      Sentido Ida
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleValidateFare('NFC_CARD')}
-                      className="cabin-btn cabin-panel cursor-pointer rounded-lg px-3 py-2 text-xs font-bold"
-                    >
-                      Tarjeta NFC Movimex
-                    </button>
-                  </div>
-                  {pendingOfflineFaresCount > 0 && (
-                    <div className="font-mono-tabular text-xs" style={{ color: 'var(--status-warning)' }}>
-                      Cobros offline pendientes de conciliar: {pendingOfflineFaresCount}
-                    </div>
-                  )}
-                  {lastFareReceipt && (
-                    <div
-                      className="rounded-lg p-2.5 text-xs font-semibold"
+                      onClick={() => setDirectionId(1)}
+                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold"
                       style={{
-                        backgroundColor: 'var(--accent-eden-soft)',
-                        color: 'var(--accent-eden)',
+                        backgroundColor:
+                          directionId === 1 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
+                        color: directionId === 1 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+                        border: `1px solid ${directionId === 1 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
                       }}
                     >
-                      <CheckCircle size={15} className="mr-1 inline" />
-                      {lastFareReceipt}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 3: TRUST & SAFETY — DERECHO DE ACLARACIÓN Y APELACIÓN DEL CONDUCTOR */}
-              {activeTab === 'trust' && (
-                <div className="flex flex-col gap-2.5">
-                  <div className="cabin-elevated rounded-xl p-3 text-xs">
-                    <div className="font-bold">Protección Laboral Trust & Safety</div>
-                    <div className="mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                      Prohibidas las sanciones automáticas. Todo reporte garantiza identidad protegida
-                      y derecho de aclaración/apelación ante un revisor humano.
-                    </div>
-                  </div>
-
-                  {driverTrustCases.length === 0 ? (
-                    <div className="cabin-elevated rounded-xl p-3 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                      No existen reportes ciudadanos asociados a su gafete ({activePreset.operator.badgeCode}).
-                    </div>
-                  ) : (
-                    driverTrustCases.map((tc) => (
-                      <div key={tc.id} className="cabin-elevated flex flex-col gap-2 rounded-xl p-3 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono-tabular font-bold">
-                            {tc.folio} · {tc.routeCode}
-                          </span>
-                          <span
-                            className="rounded px-1.5 py-0.5 font-bold"
-                            style={{
-                              backgroundColor: 'var(--accent-eden-soft)',
-                              color: 'var(--accent-eden)',
-                            }}
-                          >
-                            {tc.status}
-                          </span>
-                        </div>
-                        <div>{tc.description}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          Folio ciudadano: {tc.reporterAnonymizedRef} · Sanción automática: NO
-                        </div>
-                        <textarea
-                          rows={2}
-                          className="cabin-panel rounded-lg p-2 text-xs"
-                          placeholder="Escriba su aclaración u observaciones con unidad detenida..."
-                          value={clarificationText}
-                          onChange={(e) => setClarificationText(e.target.value)}
-                        />
-                        <label className="flex items-center gap-2 text-xs">
-                          <input
-                            type="checkbox"
-                            checked={isAppealCheck}
-                            onChange={(e) => setIsAppealCheck(e.target.checked)}
-                          />
-                          Solicitar apelación formal ante supervisión
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleSubmitClarification(tc.id)}
-                          className="cabin-btn cursor-pointer rounded-lg px-3 py-2 text-xs font-bold text-white"
-                          style={{ backgroundColor: 'var(--accent-eden)' }}
-                        >
-                          Enviar Aclaración del Operador
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {/* TAB 4: MÉTRICAS DE AHORRO DE DATOS (~72%), ENERGÍA E HISTORIAL */}
-              {activeTab === 'telemetry' && (
-                <div className="flex flex-col gap-2.5">
-                  <div className="cabin-elevated grid grid-cols-2 gap-2 rounded-xl p-3 text-xs">
-                    <div>
-                      <div style={{ color: 'var(--ink-secondary)' }}>Ahorro Protocolo Compacto</div>
-                      <div className="font-mono-tabular text-lg font-extrabold" style={{ color: 'var(--accent-eden)' }}>
-                        {bwStats.savedPercentage}%
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--ink-secondary)' }}>Datos Móviles Ahorrados</div>
-                      <div className="font-mono-tabular text-lg font-extrabold">
-                        {(bwStats.savedBytes / 1024).toFixed(1)} KB
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--ink-secondary)' }}>Coordenadas Enviadas</div>
-                      <div className="font-mono-tabular font-bold">{bwStats.totalPointsSent}</div>
-                    </div>
-                    <div>
-                      <div style={{ color: 'var(--ink-secondary)' }}>Cola Store-and-Forward</div>
-                      <div className="font-mono-tabular font-bold">{outboxDepth} pts</div>
-                    </div>
+                      Sentido Vuelta
+                    </button>
                   </div>
 
                   <button
                     type="button"
-                    onClick={handleDiscreteCabinSos}
-                    className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-extrabold"
-                    style={{
-                      backgroundColor: 'var(--status-critical-soft)',
-                      color: 'var(--status-critical)',
-                      border: '1px solid var(--status-critical)',
-                    }}
+                    onClick={handleStartShift}
+                    className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-extrabold text-white"
+                    style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    <ShieldWarning size={18} weight="fill" />
-                    Probar Botón SOS Discreto Silencioso
+                    <Play size={18} weight="fill" />
+                    Iniciar Servicio en {selectedRoute?.code ?? 'Línea'}
                   </button>
-
-                  {shiftHistory.length > 0 && (
-                    <div className="cabin-elevated flex flex-col gap-1.5 rounded-xl p-3 text-xs">
-                      <div className="font-bold">Historial Reciente de Jornadas</div>
-                      {shiftHistory.slice(0, 4).map((h) => (
-                        <div
-                          key={h.shiftId}
-                          className="flex items-center justify-between border-t pt-1.5"
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <span>
-                            <strong>{h.routeCode}</strong> · {h.vehicleEconomic}
-                          </span>
-                          <span className="font-mono-tabular">
-                            {h.pointsSent} pts · -{h.kbSaved} KB
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPausedAtStop(false)}
+                    className="cabin-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold text-white"
+                    style={{ backgroundColor: 'var(--accent-eden)' }}
+                  >
+                    <Play size={16} weight="fill" />
+                    Reanudar Marcha
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleEndShift}
+                    className="cabin-btn cabin-panel flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold"
+                  >
+                    <SignOut size={16} />
+                    Cerrar Jornada
+                  </button>
                 </div>
               )}
             </div>
-          )}
-        </aside>
 
-        {/* MAPA VIAL DEL CONDUCTOR CON TODAS LAS LÍNEAS SOBRE CALLES REALES OSM */}
-        <main className="relative flex-1 overflow-hidden">
-          <DriverMap
-            theme={theme}
-            routes={routes}
-            selectedRoute={selectedRoute}
-            vehicleType={selectedVehicle?.vehicleType}
-            directionId={directionId}
-            driverPosition={driverPos}
-            followCabin={followCabin}
-            onSelectRoute={(rId) => {
-              if (!isMovingInService) setSelectedRouteId(rId);
-            }}
-          />
+            {cabinSheetExpanded && (
+              <>
+                {/* Pestañas disponibles con unidad detenida */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'routes', label: 'Líneas', icon: Path },
+                      { id: 'validator', label: 'Cobro QR', icon: QrCode },
+                      { id: 'trust', label: 'Aclarar', icon: Gavel },
+                      { id: 'telemetry', label: 'Ahorro', icon: Lightning },
+                    ] as const
+                  ).map((t) => {
+                    const Icon = t.icon;
+                    const active = activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveTab(t.id)}
+                        className="cabin-btn flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--accent-eden-soft)'
+                            : 'var(--surface-elevated)',
+                          color: active ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+                          border: `1px solid ${active ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+                        }}
+                      >
+                        <Icon size={16} />
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-          <div className="cabin-glass absolute top-3 right-3 z-10 flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs">
-            <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
-              <input
-                type="checkbox"
-                checked={followCabin}
-                onChange={(e) => setFollowCabin(e.target.checked)}
-              />
-              <Compass size={15} />
-              Seguir Cabina
-            </label>
+                {/* TAB 1: CATÁLOGO VISUAL DE LÍNEAS EDOMEX PARA EL CONDUCTOR */}
+                {activeTab === 'routes' && (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCatalogScope('ALL_EDOMEX')}
+                        className="flex-1 cursor-pointer rounded-xl py-1.5 text-xs font-bold"
+                        style={{
+                          backgroundColor:
+                            catalogScope === 'ALL_EDOMEX'
+                              ? 'var(--accent-eden)'
+                              : 'var(--surface-elevated)',
+                          color: catalogScope === 'ALL_EDOMEX' ? '#fff' : 'var(--ink-secondary)',
+                        }}
+                      >
+                        Todo Edomex ({routes.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCatalogScope('CONCESSION')}
+                        className="flex-1 cursor-pointer rounded-xl py-1.5 text-xs font-bold"
+                        style={{
+                          backgroundColor:
+                            catalogScope === 'CONCESSION'
+                              ? 'var(--accent-eden)'
+                              : 'var(--surface-elevated)',
+                          color: catalogScope === 'CONCESSION' ? '#fff' : 'var(--ink-secondary)',
+                        }}
+                      >
+                        Mi Concesionaria
+                      </button>
+                    </div>
+
+                    <select
+                      aria-label="Filtrar líneas por región"
+                      className="cabin-elevated rounded-xl px-2.5 py-2 text-xs"
+                      value={regionFilter}
+                      onChange={(e) => setRegionFilter(e.target.value)}
+                    >
+                      <option value="ALL">Todas las 6 Macro-Regiones Edomex</option>
+                      {Object.entries(REGION_LABELS).map(([code, name]) => (
+                        <option key={code} value={code}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex flex-col gap-1.5">
+                      {displayedRoutes.map((r) => {
+                        const isSel = r.id === selectedRouteId;
+                        const v =
+                          r.variants.find((vr) => vr.directionId === directionId) ?? r.variants[0]!;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setSelectedRouteId(r.id)}
+                            className="cabin-elevated flex cursor-pointer flex-col gap-1 rounded-2xl p-3 text-left"
+                            style={{
+                              borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
+                              borderWidth: isSel ? '2px' : '1px',
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="rounded-md px-2 py-0.5 font-mono-tabular text-xs font-extrabold text-white"
+                                  style={{ backgroundColor: `#${r.colorHex}` }}
+                                >
+                                  {r.code}
+                                </span>
+                                <span className="truncate text-xs font-bold">{r.shortName}</span>
+                              </div>
+                              <span className="font-mono-tabular text-xs font-bold">
+                                ${r.fareMxn.toFixed(2)}
+                              </span>
+                            </div>
+                            <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {TRANSIT_MODE_LABELS[r.mode]} · {v.headsign}
+                            </div>
+                            <div className="flex items-center justify-between font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                              <span>
+                                {v.stops.length} paradas · {(v.totalLengthM / 1000).toFixed(1)} km OSRM
+                              </span>
+                              <span>{r.operatingHours}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 2: VALIDADOR DE PASAJE QR ED25519 Y TARJETA NFC A BORDO */}
+                {activeTab === 'validator' && (
+                  <div className="cabin-elevated flex flex-col gap-2.5 rounded-2xl p-3">
+                    <div className="text-xs font-bold">
+                      Validador de Abordaje QR Dinámico Ed25519 / NFC
+                    </div>
+                    <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                      Pegue el código <span className="font-mono-tabular">EDENQR1.*</span> generado en la
+                      App Ciudadana o valide con tarjeta sin contacto. Opera con antifraude incluso en tramos sin red.
+                    </p>
+                    <input
+                      className="cabin-panel rounded-xl px-2.5 py-2 font-mono-tabular text-xs"
+                      placeholder="Pegar cadena EDENQR1..."
+                      value={qrInput}
+                      onChange={(e) => setQrInput(e.target.value)}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleValidateFare('QR_DYNAMIC')}
+                        className="cabin-btn cursor-pointer rounded-xl px-3 py-2 text-xs font-extrabold text-white"
+                        style={{ backgroundColor: 'var(--accent-eden)' }}
+                      >
+                        Validar Pase QR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleValidateFare('NFC_CARD')}
+                        className="cabin-btn cabin-panel cursor-pointer rounded-xl px-3 py-2 text-xs font-bold"
+                      >
+                        Tarjeta NFC Movimex
+                      </button>
+                    </div>
+                    {pendingOfflineFaresCount > 0 && (
+                      <div className="font-mono-tabular text-xs" style={{ color: 'var(--status-warning)' }}>
+                        Cobros sin red pendientes de conciliar: {pendingOfflineFaresCount}
+                      </div>
+                    )}
+                    {lastFareReceipt && (
+                      <div
+                        className="rounded-xl p-2.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: 'var(--accent-eden-soft)',
+                          color: 'var(--accent-eden)',
+                        }}
+                      >
+                        <CheckCircle size={15} className="mr-1 inline" />
+                        {lastFareReceipt}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 3: TRUST & SAFETY — DERECHO DE ACLARACIÓN Y APELACIÓN DEL CONDUCTOR */}
+                {activeTab === 'trust' && (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="cabin-elevated rounded-2xl p-3 text-xs">
+                      <div className="font-bold">Protección Laboral Trust & Safety</div>
+                      <div className="mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
+                        Prohibidas las sanciones automáticas. Todo reporte garantiza identidad protegida
+                        y derecho de aclaración/apelación ante un revisor humano.
+                      </div>
+                    </div>
+
+                    {driverTrustCases.length === 0 ? (
+                      <div className="cabin-elevated rounded-2xl p-3 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                        No existen reportes ciudadanos asociados a su gafete ({activePreset.operator.badgeCode}).
+                      </div>
+                    ) : (
+                      driverTrustCases.map((tc) => (
+                        <div key={tc.id} className="cabin-elevated flex flex-col gap-2 rounded-2xl p-3 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono-tabular font-bold">
+                              {tc.folio} · {tc.routeCode}
+                            </span>
+                            <span
+                              className="rounded-full px-2 py-0.5 font-bold"
+                              style={{
+                                backgroundColor: 'var(--accent-eden-soft)',
+                                color: 'var(--accent-eden)',
+                              }}
+                            >
+                              {humanizeTrustStatus(tc.status)}
+                            </span>
+                          </div>
+                          <div>{tc.description}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                            Folio ciudadano: {tc.reporterAnonymizedRef} · Sanción automática: Prohibida
+                          </div>
+                          <textarea
+                            rows={2}
+                            className="cabin-panel rounded-xl p-2 text-xs"
+                            placeholder="Escriba su aclaración u observaciones con unidad detenida..."
+                            value={clarificationText}
+                            onChange={(e) => setClarificationText(e.target.value)}
+                          />
+                          <label className="flex items-center gap-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={isAppealCheck}
+                              onChange={(e) => setIsAppealCheck(e.target.checked)}
+                            />
+                            Solicitar apelación formal ante supervisión
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitClarification(tc.id)}
+                            className="cabin-btn cursor-pointer rounded-xl px-3 py-2 text-xs font-bold text-white"
+                            style={{ backgroundColor: 'var(--accent-eden)' }}
+                          >
+                            Enviar Aclaración del Operador
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 4: MÉTRICAS DE AHORRO DE DATOS (~72%), ENERGÍA E HISTORIAL */}
+                {activeTab === 'telemetry' && (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="cabin-elevated grid grid-cols-2 gap-3 rounded-2xl p-3.5 text-xs">
+                      <div>
+                        <div style={{ color: 'var(--ink-secondary)' }}>Ahorro Protocolo Compacto</div>
+                        <div className="font-display-hero mt-1 text-[38px]" style={{ color: 'var(--accent-eden)' }}>
+                          {bwStats.savedPercentage}%
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ color: 'var(--ink-secondary)' }}>Datos Móviles Ahorrados</div>
+                        <div className="font-display-hero mt-1 text-[34px]">
+                          {(bwStats.savedBytes / 1024).toFixed(1)}
+                          <span className="ml-1 text-xs font-semibold">KB</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ color: 'var(--ink-secondary)' }}>Coordenadas Enviadas</div>
+                        <div className="font-mono-tabular font-bold">{bwStats.totalPointsSent}</div>
+                      </div>
+                      <div>
+                        <div style={{ color: 'var(--ink-secondary)' }}>Cola Store-and-Forward</div>
+                        <div className="font-mono-tabular font-bold">{outboxDepth} pts</div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleDiscreteCabinSos}
+                      className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-extrabold"
+                      style={{
+                        backgroundColor: 'var(--status-critical-soft)',
+                        color: 'var(--status-critical)',
+                        border: '1px solid var(--status-critical)',
+                      }}
+                    >
+                      <ShieldWarning size={18} weight="fill" />
+                      Probar Botón SOS Discreto Silencioso
+                    </button>
+
+                    {shiftHistory.length > 0 && (
+                      <div className="cabin-elevated flex flex-col gap-1.5 rounded-2xl p-3 text-xs">
+                        <div className="font-bold">Historial Reciente de Jornadas</div>
+                        {shiftHistory.slice(0, 4).map((h) => (
+                          <div
+                            key={h.shiftId}
+                            className="flex items-center justify-between border-t pt-1.5"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            <span>
+                              <strong>{h.routeCode}</strong> · {h.vehicleEconomic}
+                            </span>
+                            <span className="font-mono-tabular">
+                              {h.pointsSent} pts · -{h.kbSaved} KB
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
+        )}
+      </aside>
 
-          {selectedRoute && selectedVariant && (
-            <div className="cabin-glass absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs">
-              <Bus size={15} style={{ color: `#${selectedRoute.colorHex}` }} />
-              <strong>{selectedRoute.code}</strong>
-              <span>{selectedVariant.headsign}</span>
-              <span className="font-mono-tabular" style={{ color: 'var(--ink-secondary)' }}>
-                · {selectedVariant.stops.length} estaciones ·{' '}
-                {(selectedVariant.totalLengthM / 1000).toFixed(1)} km OSM
-              </span>
-            </div>
-          )}
-        </main>
-      </div>
+      {/* PÍLDORA INFERIOR FLOTANTE DEL CORREDOR VIAL ACTIVO */}
+      {selectedRoute && selectedVariant && (
+        <div className="cabin-glass pointer-events-auto fixed right-16 bottom-4 z-10 hidden items-center gap-2 rounded-full px-4 py-2 text-xs md:flex">
+          <Bus size={15} style={{ color: `#${selectedRoute.colorHex}` }} />
+          <strong>{selectedRoute.code}</strong>
+          <span>{selectedVariant.headsign}</span>
+          <span className="font-mono-tabular" style={{ color: 'var(--ink-secondary)' }}>
+            · {selectedVariant.stops.length} paradas · {(selectedVariant.totalLengthM / 1000).toFixed(1)} km OSRM
+          </span>
+        </div>
+      )}
     </div>
   );
 }

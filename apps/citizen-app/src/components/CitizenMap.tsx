@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
-import type { LiveVehicleState, TransitRoute, TripItinerary } from '@eden/contracts';
-import { interpolateBearingDeg, samplePointAlongPolyline } from '@eden/geo-engine';
-import { computeEffectiveFreshness, formatAgeSeconds } from '../lib/formatters.ts';
 import {
-  getVehicleKindLabel,
-  getVehicleSpriteId,
-  registerEdenTransitVehicleSprites,
-} from '../lib/vehicleSprites.ts';
+  FLEET_VISUAL_KIND_LABELS,
+  type LiveVehicleState,
+  type TransitRoute,
+  type TripItinerary,
+} from '@eden/contracts';
+import {
+  createEdenFleet3dCustomLayer,
+  type EdenFleet3dLayerController,
+  enableSubtle3dBuildings,
+  ensureAerialMexicableLayers,
+  humanizeSignalFreshness,
+} from '@eden/ui-3d-fleet';
+import { computeEffectiveFreshness, formatAgeSeconds } from '../lib/formatters.ts';
 import type { CivicThemeMode, GeoPointSelection, MapClickMode } from '../types/citizen.ts';
 
 const STYLE_SOLAR =
@@ -30,20 +36,6 @@ const OSM_FALLBACK_STYLE: maplibregl.StyleSpecification = {
   layers: [{ id: 'osm-tiles', type: 'raster', source: 'osm' }],
 };
 
-interface InterpVehicle {
-  fromLat: number;
-  fromLon: number;
-  toLat: number;
-  toLon: number;
-  fromRatio: number;
-  toRatio: number;
-  visualBearing: number;
-  targetBearing: number;
-  startedAtMs: number;
-  durationMs: number;
-  vehicle: LiveVehicleState;
-}
-
 export interface CitizenMapProps {
   theme: CivicThemeMode;
   lowDataMode: boolean;
@@ -51,6 +43,7 @@ export interface CitizenMapProps {
   selectedRouteId: string | null;
   directionId: 0 | 1;
   selectedStopId: string | null;
+  selectedVehicleId?: string | null;
   liveVehicles: LiveVehicleState[];
   followedVehicleId?: string | null;
   pitch3d?: boolean;
@@ -68,13 +61,10 @@ export function CitizenMap(props: CitizenMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
-  const interpRef = useRef<Map<string, InterpVehicle>>(new Map());
-  const rafRef = useRef<number | null>(null);
+  const fleet3dRef = useRef<EdenFleet3dLayerController | null>(null);
 
   const clickModeRef = useRef(props.mapClickMode);
   clickModeRef.current = props.mapClickMode;
-  const followedIdRef = useRef(props.followedVehicleId ?? null);
-  followedIdRef.current = props.followedVehicleId ?? null;
 
   const onPickRef = useRef(props.onMapPickCoordinate);
   onPickRef.current = props.onMapPickCoordinate;
@@ -85,22 +75,21 @@ export function CitizenMap(props: CitizenMapProps) {
   const onSelectVehRef = useRef(props.onSelectVehicle);
   onSelectVehRef.current = props.onSelectVehicle;
 
-  const variantCoordsById = useMemo(() => {
-    const map = new Map<string, [number, number][]>();
+  const routesById = useMemo(() => {
+    const m = new Map<string, TransitRoute>();
     for (const r of props.routes) {
-      for (const v of r.variants) {
-        map.set(v.id, v.coordinates);
-      }
+      m.set(r.id, r);
     }
-    return map;
+    return m;
   }, [props.routes]);
 
-  const variantCoordsRef = useRef(variantCoordsById);
-  variantCoordsRef.current = variantCoordsById;
+  if (!fleet3dRef.current) {
+    fleet3dRef.current = createEdenFleet3dCustomLayer('cit-fleet-3d-layer');
+  }
 
   const ensureLayers = (map: maplibregl.Map, mode: CivicThemeMode) => {
-    const casingColor = mode === 'night' ? '#05080c' : '#ffffff';
-    registerEdenTransitVehicleSprites(map);
+    const isNight = mode === 'night';
+    const casingColor = isNight ? '#05080c' : '#ffffff';
 
     for (const srcId of [
       'cit-routes-src',
@@ -108,7 +97,6 @@ export function CitizenMap(props: CitizenMapProps) {
       'cit-itinerary-transit-src',
       'cit-itinerary-walk-src',
       'cit-pins-src',
-      'cit-vehicles-src',
     ]) {
       if (!map.getSource(srcId)) {
         map.addSource(srcId, {
@@ -118,17 +106,21 @@ export function CitizenMap(props: CitizenMapProps) {
       }
     }
 
-    // 1. Red completa de líneas sobre calles OSM (doble trazo Google Maps Transit)
+    // Edificios 3D translúcidos suaves para contexto espacial estilo DiDi (zoom >= 14.6)
+    enableSubtle3dBuildings(map, isNight);
+
+    // 1. Red de líneas terrestres sobre calles reales OSRM (excluye teleférico aéreo)
     if (!map.getLayer('cit-routes-casing')) {
       map.addLayer({
         id: 'cit-routes-casing',
         type: 'line',
         source: 'cit-routes-src',
+        filter: ['!=', ['get', 'isAerial'], true],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': casingColor,
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 9.5, 4.8],
-          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.24, 0.9],
+          'line-width': ['case', ['boolean', ['get', 'selected'], false], 10, 5],
+          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.22, 0.92],
         },
       });
     } else {
@@ -140,14 +132,18 @@ export function CitizenMap(props: CitizenMapProps) {
         id: 'cit-routes-core',
         type: 'line',
         source: 'cit-routes-src',
+        filter: ['!=', ['get', 'isAerial'], true],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 5.6, 2.8],
-          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.22, 0.95],
+          'line-width': ['case', ['boolean', ['get', 'selected'], false], 6, 3],
+          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.2, 0.96],
         },
       });
     }
+
+    // 1.B Diferenciación visual honesta para Vía Aérea Mexicable (cables elevados + sombra proyectada)
+    ensureAerialMexicableLayers(map, 'cit-mexicable', 'cit-routes-src', isNight);
 
     // 2. Itinerario Origen-Destino: tramos en transporte público
     if (!map.getLayer('cit-itin-casing')) {
@@ -158,7 +154,7 @@ export function CitizenMap(props: CitizenMapProps) {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': casingColor,
-          'line-width': 11,
+          'line-width': 11.5,
         },
       });
     } else {
@@ -173,12 +169,12 @@ export function CitizenMap(props: CitizenMapProps) {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': 6.6,
+          'line-width': 6.8,
         },
       });
     }
 
-    // 3. Itinerario Origen-Destino: tramos peatonales punteados
+    // 3. Tramos peatonales punteados
     if (!map.getLayer('cit-itin-walk')) {
       map.addLayer({
         id: 'cit-itin-walk',
@@ -186,14 +182,14 @@ export function CitizenMap(props: CitizenMapProps) {
         source: 'cit-itinerary-walk-src',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': mode === 'night' ? '#94A3B8' : '#334155',
+          'line-color': isNight ? '#94A3B8' : '#334155',
           'line-width': 4.2,
           'line-dasharray': [1.6, 1.8],
         },
       });
     }
 
-    // 4. Estaciones y CETRAM
+    // 4. Estaciones, CETRAM y pilonas de Mexicable
     if (!map.getLayer('cit-stops-hub')) {
       map.addLayer({
         id: 'cit-stops-hub',
@@ -201,10 +197,10 @@ export function CitizenMap(props: CitizenMapProps) {
         source: 'cit-stops-src',
         filter: ['==', ['get', 'isHub'], true],
         paint: {
-          'circle-radius': 8,
+          'circle-radius': 8.5,
           'circle-color': 'transparent',
           'circle-stroke-color': ['get', 'color'],
-          'circle-stroke-width': 2,
+          'circle-stroke-width': 2.2,
         },
       });
     }
@@ -215,15 +211,15 @@ export function CitizenMap(props: CitizenMapProps) {
         type: 'circle',
         source: 'cit-stops-src',
         paint: {
-          'circle-radius': ['case', ['boolean', ['get', 'selected'], false], 7, 4.4],
+          'circle-radius': ['case', ['boolean', ['get', 'selected'], false], 7.4, 4.6],
           'circle-color': '#ffffff',
           'circle-stroke-color': ['get', 'color'],
-          'circle-stroke-width': ['case', ['boolean', ['get', 'selected'], false], 3.2, 2.1],
+          'circle-stroke-width': ['case', ['boolean', ['get', 'selected'], false], 3.4, 2.2],
         },
       });
     }
 
-    // 5. Pines de Origen (A) y Destino (B)
+    // 5. Pines de Origen y Destino
     if (!map.getLayer('cit-pins-circle')) {
       map.addLayer({
         id: 'cit-pins-circle',
@@ -238,58 +234,13 @@ export function CitizenMap(props: CitizenMapProps) {
       });
     }
 
-    // 6. Unidades Top-Down tipo DiDi (Camiones, Combis, Microbuses, Mexibuses) rotando a 60 FPS
-    if (!map.getLayer('cit-veh-halo')) {
-      map.addLayer({
-        id: 'cit-veh-halo',
-        type: 'circle',
-        source: 'cit-vehicles-src',
-        paint: {
-          'circle-radius': ['case', ['boolean', ['get', 'followed'], false], 24, 14],
-          'circle-color': [
-            'case',
-            ['boolean', ['get', 'followed'], false],
-            'rgba(11, 110, 95, 0.34)',
-            'rgba(11, 110, 95, 0.12)',
-          ],
-          'circle-pitch-alignment': 'map',
-        },
-      });
-    }
-
-    if (!map.getLayer('cit-veh-symbol')) {
-      map.addLayer({
-        id: 'cit-veh-symbol',
-        type: 'symbol',
-        source: 'cit-vehicles-src',
-        layout: {
-          'icon-image': ['get', 'spriteId'],
-          'icon-size': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            7.5,
-            0.55,
-            10,
-            0.78,
-            13,
-            1.02,
-            15.5,
-            1.22,
-          ],
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-pitch-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-        },
-        paint: {
-          'icon-opacity': ['case', ['==', ['get', 'freshness'], 'OFFLINE_DARK'], 0.48, 1],
-        },
-      });
+    // 6. Capa WebGL 3D Volumétrica (Three.js + CustomLayerInterface a 60 FPS reales, 0 setData por frame)
+    if (fleet3dRef.current && !map.getLayer(fleet3dRef.current.layer.id)) {
+      map.addLayer(fleet3dRef.current.layer);
     }
 
     readyRef.current = true;
+    map.triggerRepaint();
   };
 
   useEffect(() => {
@@ -299,10 +250,10 @@ export function CitizenMap(props: CitizenMapProps) {
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: props.theme === 'night' ? STYLE_NIGHT : STYLE_SOLAR,
-      center: [-99.45, 19.42],
-      zoom: 9.4,
-      pitch: props.pitch3d ? 45 : 0,
-      maxPitch: 60,
+      center: [-99.22, 19.46],
+      zoom: 10.6,
+      pitch: props.pitch3d ? 52 : 0,
+      maxPitch: 65,
       attributionControl: false,
     });
     map.addControl(
@@ -311,7 +262,6 @@ export function CitizenMap(props: CitizenMapProps) {
     );
 
     map.on('load', () => ensureLayers(map, props.theme));
-    map.on('styleimagemissing', () => registerEdenTransitVehicleSprites(map));
 
     map.on('error', () => {
       if (!usedFallback) {
@@ -330,28 +280,31 @@ export function CitizenMap(props: CitizenMapProps) {
         return;
       }
 
-      const vehHitLayers = ['cit-veh-symbol', 'cit-veh-halo'].filter((l) => map.getLayer(l));
-      if (vehHitLayers.length > 0) {
-        const vehs = map.queryRenderedFeatures(e.point, { layers: vehHitLayers });
-        if (vehs.length > 0) {
-          const p = vehs[0]!.properties ?? {};
-          if (p.vehicleId && onSelectVehRef.current) {
-            onSelectVehRef.current(String(p.vehicleId));
-          }
-          new maplibregl.Popup({ closeButton: true, maxWidth: '270px' })
-            .setLngLat(e.lngLat)
+      // 1. Hit-test directo sobre unidades 3D volumétricas
+      const picked3d = fleet3dRef.current?.pickVehicleAtScreenPoint(e.point, 34);
+      if (picked3d) {
+        if (onSelectVehRef.current) {
+          onSelectVehRef.current(picked3d.vehicleId);
+        }
+        const raw = picked3d.rawVehicle;
+        if (raw) {
+          const effFresh = computeEffectiveFreshness(raw.signalFreshness, raw.recordedAt);
+          const age = formatAgeSeconds(raw.recordedAt);
+          const kindLabel = FLEET_VISUAL_KIND_LABELS[picked3d.kind];
+          new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
+            .setLngLat([picked3d.longitude, picked3d.latitude])
             .setHTML(
-              `<div style="font-size:12px;">
-                <div style="font-weight:800;">${String(p.kindLabel ?? 'Unidad')} · Línea ${String(p.routeCode ?? '')} (${String(p.economicNumber ?? '')})</div>
-                <div style="margin-top:2px;">Destino: ${String(p.headsign ?? '')}</div>
-                <div style="margin-top:3px;font-family:monospace;font-size:11px;opacity:0.85;">
-                  ${String(p.speedKmh ?? '0')} km/h · GPS ${String(p.ageLabel ?? '')}
+              `<div style="font-size:12px;line-height:1.45;">
+                <div style="font-weight:800;">${kindLabel} · Línea ${raw.routeCode} (${raw.economicNumber})</div>
+                <div style="margin-top:2px;">Hacia: ${raw.headsign}</div>
+                <div style="margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:11px;opacity:0.88;">
+                  ${Math.round(raw.speedKmh)} km/h · ${humanizeSignalFreshness(effFresh)} (${age.label})
                 </div>
               </div>`,
             )
             .addTo(map);
-          return;
         }
+        return;
       }
 
       if (map.getLayer('cit-stops-circle')) {
@@ -365,8 +318,11 @@ export function CitizenMap(props: CitizenMapProps) {
         }
       }
 
-      if (map.getLayer('cit-routes-core')) {
-        const rts = map.queryRenderedFeatures(e.point, { layers: ['cit-routes-core'] });
+      const routeHitLayers = ['cit-routes-core', 'cit-mexicable-aerial-cable'].filter((id) =>
+        Boolean(map.getLayer(id)),
+      );
+      if (routeHitLayers.length > 0) {
+        const rts = map.queryRenderedFeatures(e.point, { layers: routeHitLayers });
         if (rts.length > 0) {
           const rId = rts[0]?.properties?.routeId as string | undefined;
           if (rId) onSelectRouteRef.current(rId);
@@ -374,9 +330,11 @@ export function CitizenMap(props: CitizenMapProps) {
       }
     });
 
+    // Exponer instancia para verificación diagnóstica local sin marcas en UI
+    (window as unknown as { __edenCitizenMap?: maplibregl.Map }).__edenCitizenMap = map;
     mapRef.current = map;
+
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
@@ -384,13 +342,18 @@ export function CitizenMap(props: CitizenMapProps) {
   }, []);
 
   useEffect(() => {
+    fleet3dRef.current?.simulator.setRoutesCatalog(props.routes);
+  }, [props.routes]);
+
+  useEffect(() => {
+    fleet3dRef.current?.setFollowedVehicleId(props.followedVehicleId ?? null);
     const map = mapRef.current;
     if (!map) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     map.easeTo({
-      pitch: props.pitch3d ? 46 : 0,
-      zoom: props.followedVehicleId ? Math.max(map.getZoom(), 14.2) : map.getZoom(),
-      duration: reduced ? 0 : 550,
+      pitch: props.pitch3d ? 52 : 0,
+      zoom: props.followedVehicleId ? Math.max(map.getZoom(), 15.2) : map.getZoom(),
+      duration: reduced ? 0 : 520,
     });
   }, [props.pitch3d, props.followedVehicleId]);
 
@@ -402,7 +365,17 @@ export function CitizenMap(props: CitizenMapProps) {
     map.once('style.load', () => ensureLayers(map, props.theme));
   }, [props.theme]);
 
-  // Pintar líneas viales, paradas e itinerario Origen-Destino activo
+  // Sincronizar objetivos con el simulador 60 FPS cuando entran paquetes WS (~1 Hz, cero setData)
+  useEffect(() => {
+    fleet3dRef.current?.simulator.syncFromLiveVehicles(props.liveVehicles, {
+      selectedVehicleId: props.selectedVehicleId ?? props.followedVehicleId ?? null,
+      followedVehicleId: props.followedVehicleId ?? null,
+      routesById,
+    });
+    mapRef.current?.triggerRepaint();
+  }, [props.liveVehicles, props.selectedVehicleId, props.followedVehicleId, routesById]);
+
+  // Pintar polilíneas estáticas de rutas OSRM, Mexicable aéreo, estaciones e itinerario O-D
   useEffect(() => {
     const paint = () => {
       const map = mapRef.current;
@@ -433,6 +406,7 @@ export function CitizenMap(props: CitizenMapProps) {
             routeId: r.id,
             code: r.code,
             color: `#${r.colorHex}`,
+            isAerial: r.mode === 'TELEFERICO_MEXICABLE',
             selected: isSel,
             dimmed: hasItinerary || (hasSelectedRoute && !isSel),
           },
@@ -455,7 +429,7 @@ export function CitizenMap(props: CitizenMapProps) {
             routeId: r.id,
             name: s.name,
             color: `#${r.colorHex}`,
-            isHub: s.isTerminal || s.isTransferHub,
+            isHub: s.isTerminal || s.isTransferHub || r.mode === 'TELEFERICO_MEXICABLE',
             selected: s.stopId === props.selectedStopId,
           },
           geometry: {
@@ -525,7 +499,7 @@ export function CitizenMap(props: CitizenMapProps) {
 
     paint();
     const t1 = setTimeout(paint, 450);
-    const t2 = setTimeout(paint, 1600);
+    const t2 = setTimeout(paint, 1500);
     const map = mapRef.current;
     map?.once('load', paint);
     return () => {
@@ -543,7 +517,6 @@ export function CitizenMap(props: CitizenMapProps) {
     props.theme,
   ]);
 
-  // Encuadrar itinerario Origen-Destino o ruta seleccionada
   useEffect(() => {
     const map = mapRef.current;
     if (!map || props.followedVehicleId) return;
@@ -576,180 +549,16 @@ export function CitizenMap(props: CitizenMapProps) {
         [minLon, minLat],
         [maxLon, maxLat],
       ],
-      { padding: 55, duration: reduced ? 0 : 750 },
+      { padding: { top: 110, bottom: 260, left: 60, right: 60 }, duration: reduced ? 0 : 760 },
     );
   }, [props.selectedItinerary?.id, props.selectedRouteId, props.directionId]);
-
-  // Actualizar objetivos cinemáticos de unidades en vivo
-  useEffect(() => {
-    const now = performance.now();
-    const active = new Set<string>();
-    for (const v of props.liveVehicles) {
-      active.add(v.vehicleId);
-      const targetLat = v.snappedLatitude || v.latitude;
-      const targetLon = v.snappedLongitude || v.longitude;
-      const prev = interpRef.current.get(v.vehicleId);
-      if (!prev) {
-        interpRef.current.set(v.vehicleId, {
-          fromLat: targetLat,
-          fromLon: targetLon,
-          toLat: targetLat,
-          toLon: targetLon,
-          fromRatio: v.routeProgressRatio,
-          toRatio: v.routeProgressRatio,
-          visualBearing: v.headingDeg,
-          targetBearing: v.headingDeg,
-          startedAtMs: now,
-          durationMs: 1380,
-          vehicle: v,
-        });
-      } else {
-        const prevT = Math.min(1, (now - prev.startedAtMs) / prev.durationMs);
-        const curLat = prev.fromLat + (prev.toLat - prev.fromLat) * prevT;
-        const curLon = prev.fromLon + (prev.toLon - prev.fromLon) * prevT;
-        const curRatio = prev.fromRatio + (prev.toRatio - prev.fromRatio) * prevT;
-        const measuredDelta = Math.max(950, Math.min(2800, (now - prev.startedAtMs) * 1.06));
-
-        interpRef.current.set(v.vehicleId, {
-          fromLat: curLat,
-          fromLon: curLon,
-          toLat: targetLat,
-          toLon: targetLon,
-          fromRatio: curRatio,
-          toRatio: v.routeProgressRatio,
-          visualBearing: prev.visualBearing,
-          targetBearing: v.headingDeg,
-          startedAtMs: now,
-          durationMs: measuredDelta,
-          vehicle: v,
-        });
-      }
-    }
-    for (const k of Array.from(interpRef.current.keys())) {
-      if (!active.has(k)) interpRef.current.delete(k);
-    }
-  }, [props.liveVehicles]);
-
-  // Animación continua a 60 FPS deslizando cada Camión/Combi/Microbús/Mexibús sobre la calle real
-  useEffect(() => {
-    let lastFollowMs = 0;
-
-    const renderVehicles = () => {
-      const map = mapRef.current;
-      if (map && readyRef.current) {
-        const src = map.getSource('cit-vehicles-src') as maplibregl.GeoJSONSource | undefined;
-        if (src) {
-          const perfNow = performance.now();
-          const wallNow = Date.now();
-          let followedLngLat: [number, number] | null = null;
-
-          const features = Array.from(interpRef.current.values()).map((entry) => {
-            const effFresh = computeEffectiveFreshness(
-              entry.vehicle.signalFreshness,
-              entry.vehicle.recordedAt,
-              wallNow,
-            );
-            const t =
-              !props.lowDataMode && effFresh === 'LIVE'
-                ? Math.min(1, (perfNow - entry.startedAtMs) / entry.durationMs)
-                : 1;
-
-            let lat: number;
-            let lon: number;
-            let desiredHeading = entry.targetBearing;
-
-            const poly = variantCoordsRef.current.get(entry.vehicle.routeVariantId);
-            const ratioDelta = entry.toRatio - entry.fromRatio;
-            if (
-              !entry.vehicle.isOffRoute &&
-              poly &&
-              poly.length >= 2 &&
-              ratioDelta >= 0 &&
-              ratioDelta < 0.14
-            ) {
-              const curRatio = entry.fromRatio + ratioDelta * t;
-              const sampled = samplePointAlongPolyline(poly, curRatio);
-              lat = sampled.latitude;
-              lon = sampled.longitude;
-              desiredHeading = sampled.headingDeg;
-            } else {
-              lat = entry.fromLat + (entry.toLat - entry.fromLat) * t;
-              lon = entry.fromLon + (entry.toLon - entry.fromLon) * t;
-            }
-
-            entry.visualBearing = interpolateBearingDeg(entry.visualBearing, desiredHeading, 0.22);
-            const age = formatAgeSeconds(entry.vehicle.recordedAt, wallNow);
-            const isFollowed = entry.vehicle.vehicleId === followedIdRef.current;
-            if (isFollowed) {
-              followedLngLat = [lon, lat];
-            }
-
-            const spriteId = getVehicleSpriteId(
-              entry.vehicle.vehicleType,
-              entry.vehicle.mode,
-              entry.vehicle.isOffRoute,
-            );
-            const kindLabel = getVehicleKindLabel(entry.vehicle.vehicleType, entry.vehicle.mode);
-
-            return {
-              type: 'Feature' as const,
-              properties: {
-                vehicleId: entry.vehicle.vehicleId,
-                economicNumber: entry.vehicle.economicNumber,
-                routeCode: entry.vehicle.routeCode,
-                kindLabel,
-                spriteId,
-                headsign: entry.vehicle.headsign,
-                speedKmh: Math.round(entry.vehicle.speedKmh),
-                color: `#${entry.vehicle.routeColorHex}`,
-                bearing: entry.visualBearing,
-                freshness: effFresh,
-                ageLabel: age.label,
-                followed: isFollowed,
-              },
-              geometry: {
-                type: 'Point' as const,
-                coordinates: [lon, lat],
-              },
-            };
-          });
-
-          src.setData({ type: 'FeatureCollection', features });
-
-          if (followedLngLat && perfNow - lastFollowMs > 120) {
-            lastFollowMs = perfNow;
-            map.easeTo({
-              center: followedLngLat,
-              duration: 130,
-              easing: (x) => x,
-            });
-          }
-        }
-      }
-    };
-
-    if (props.lowDataMode) {
-      renderVehicles();
-      const timer = setInterval(renderVehicles, 2500);
-      return () => clearInterval(timer);
-    }
-
-    const loop = () => {
-      renderVehicles();
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, [props.lowDataMode]);
 
   return (
     <div
       ref={containerRef}
       className="h-full w-full"
       role="region"
-      aria-label="Mapa público interactivo de rutas y transporte del Estado de México"
+      aria-label="Escenario cartográfico 3D en tiempo real de rutas y transporte del Estado de México"
     />
   );
 }

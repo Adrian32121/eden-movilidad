@@ -17,7 +17,7 @@ import type {
 const KEYS = {
   THEME: 'eden_citizen_theme_v1',
   PREFS: 'eden_citizen_prefs_v1',
-  ROUTES_CACHE: 'eden_citizen_routes_cache_v1',
+  ROUTES_CACHE: 'eden_citizen_routes_cache_osrm_v2',
   FAVORITE_ROUTES: 'eden_citizen_fav_routes_v1',
   TRIP_HISTORY: 'eden_citizen_trip_history_v1',
   ARRIVAL_WATCHES: 'eden_citizen_arrival_watches_v1',

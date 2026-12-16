@@ -3,58 +3,74 @@
 
 :root,
 :root[data-theme="dark"] {
-  --surface-canvas: #090d12;
-  --surface-panel: #111720;
-  --surface-elevated: #18212e;
-  --surface-hover: #1e293b;
-  --border-subtle: rgba(226, 234, 242, 0.09);
-  --border-strong: rgba(226, 234, 242, 0.18);
-  --ink-primary: #f1f5f9;
-  --ink-secondary: #94a3b8;
-  --ink-tertiary: #8295ad;
-  --accent-eden: #14b89a;
-  --accent-eden-strong: #0d9488;
-  --accent-eden-tint: rgba(20, 184, 154, 0.14);
-  --accent-eden-ink: #2dd4bf;
-  --status-warning: #f59e0b;
-  --status-warning-tint: rgba(245, 158, 11, 0.14);
-  --status-warning-ink: #fbbf24;
-  --status-critical: #ef4444;
-  --status-critical-tint: rgba(239, 68, 68, 0.15);
-  --status-critical-ink: #f87171;
-  --status-ok: #14b89a;
-  --status-ok-tint: rgba(20, 184, 154, 0.14);
-  --map-casing: #05080c;
+  --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --surface-canvas: #06090e;
+  --surface-panel: rgba(15, 23, 42, 0.78);
+  --surface-elevated: rgba(30, 41, 59, 0.56);
+  --surface-hover: rgba(51, 65, 85, 0.65);
+  --glass-bg: linear-gradient(145deg, rgba(15, 23, 42, 0.80) 0%, rgba(15, 23, 42, 0.62) 100%);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
+    0 24px 56px -12px rgba(2, 6, 23, 0.65);
+  --border-subtle: rgba(226, 234, 242, 0.11);
+  --border-strong: rgba(226, 234, 242, 0.22);
+  --ink-primary: #f8fafc;
+  --ink-secondary: #cbd5e1;
+  --ink-tertiary: #94a3b8;
+  --accent-eden: #14b89a;
+  --accent-eden-strong: #0d9488;
+  --accent-eden-tint: rgba(20, 184, 154, 0.16);
+  --accent-eden-ink: #2dd4bf;
+  --status-warning: #f59e0b;
+  --status-warning-tint: rgba(245, 158, 11, 0.16);
+  --status-warning-ink: #fbbf24;
+  --status-critical: #ef4444;
+  --status-critical-tint: rgba(239, 68, 68, 0.18);
+  --status-critical-ink: #f87171;
+  --status-ok: #14b89a;
+  --status-ok-tint: rgba(20, 184, 154, 0.16);
+  --map-casing: #05080c;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --surface-canvas: #f4f5f2;
-  --surface-panel: #ffffff;
-  --surface-elevated: #eaece8;
-  --surface-hover: #dfe3dc;
-  --border-subtle: rgba(15, 23, 32, 0.1);
-  --border-strong: rgba(15, 23, 32, 0.22);
-  --ink-primary: #0f1720;
-  --ink-secondary: #475569;
-  --ink-tertiary: #526071;
-  --accent-eden: #0b6e5f;
-  --accent-eden-strong: #09584c;
-  --accent-eden-tint: rgba(11, 110, 95, 0.11);
-  --accent-eden-ink: #0b6e5f;
-  --status-warning: #b45309;
-  --status-warning-tint: #fef3c7;
-  --status-warning-ink: #92400e;
-  --status-critical: #dc2626;
-  --status-critical-tint: #fee2e2;
-  --status-critical-ink: #991b1b;
-  --status-ok: #0b6e5f;
-  --status-ok-tint: #d1fae5;
-  --map-casing: #ffffff;
+  --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --surface-canvas: #eaeff1;
+  --surface-panel: rgba(255, 255, 255, 0.80);
+  --surface-elevated: rgba(255, 255, 255, 0.54);
+  --surface-hover: rgba(241, 245, 249, 0.82);
+  --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.82) 0%, rgba(248, 250, 252, 0.64) 100%);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.24),
+    0 20px 50px -12px rgba(15, 23, 42, 0.18);
+  --border-subtle: rgba(15, 23, 32, 0.11);
+  --border-strong: rgba(15, 23, 32, 0.22);
+  --ink-primary: #0b121c;
+  --ink-secondary: #334155;
+  --ink-tertiary: #475569;
+  --accent-eden: #0b6e5f;
+  --accent-eden-strong: #09584c;
+  --accent-eden-tint: rgba(11, 110, 95, 0.13);
+  --accent-eden-ink: #0b6e5f;
+  --status-warning: #b45309;
+  --status-warning-tint: rgba(254, 243, 199, 0.82);
+  --status-warning-ink: #92400e;
+  --status-critical: #dc2626;
+  --status-critical-tint: rgba(254, 226, 226, 0.84);
+  --status-critical-ink: #991b1b;
+  --status-ok: #0b6e5f;
+  --status-ok-tint: rgba(209, 250, 229, 0.82);
+  --map-casing: #ffffff;
   color-scheme: light;
 }
 
@@ -68,6 +84,7 @@ html,
 body,
 #root {
   height: 100%;
+  width: 100%;
   margin: 0;
   padding: 0;
   background-color: var(--surface-canvas);
@@ -75,7 +92,24 @@ body,
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.45;
+  overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.font-display-hero {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.02;
 }
 
 .font-mono-num {
@@ -87,16 +121,14 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Accesibilidad teclado WCAG 2.1 AA */
 :focus-visible {
-  outline: 2px solid var(--accent-eden);
+  outline: 2.5px solid var(--accent-eden);
   outline-offset: 2px;
 }
 
-/* Barras de desplazamiento discretas */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -105,30 +137,34 @@ body,
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
-  border-radius: 3px;
+  border-radius: 9999px;
 }
 
-/* Paneles planos institucionales sin sombras decorativas ni gradientes */
-.eden-panel {
-  background-color: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
+/* Superficies de Vidrio Óptico Multicapa con bisel especular refractivo */
+.eden-panel,
+.glass-floating-surface {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
 .eden-card {
   background-color: var(--surface-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 16px;
 }
 
 .eden-input {
-  background-color: var(--surface-canvas);
+  background-color: var(--surface-elevated);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  min-height: 36px;
-  padding: 0.375rem 0.625rem;
+  border-radius: 12px;
+  min-height: 40px;
+  padding: 0.4rem 0.75rem;
   font-size: 13px;
-  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .eden-input::placeholder {
@@ -144,9 +180,9 @@ body,
   background-color: var(--accent-eden);
   color: #ffffff;
   border: 1px solid transparent;
-  border-radius: 6px;
-  min-height: 36px;
-  padding: 0.375rem 0.75rem;
+  border-radius: 14px;
+  min-height: 42px;
+  padding: 0.45rem 0.9rem;
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
@@ -171,13 +207,13 @@ body,
   background-color: var(--surface-elevated);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  min-height: 36px;
-  padding: 0.375rem 0.75rem;
-  font-weight: 500;
+  border-radius: 14px;
+  min-height: 42px;
+  padding: 0.45rem 0.85rem;
+  font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .eden-btn-secondary:hover:not(:disabled) {
@@ -193,9 +229,9 @@ body,
   background-color: var(--status-critical-tint);
   color: var(--status-critical-ink);
   border: 1px solid var(--status-critical);
-  border-radius: 6px;
-  min-height: 36px;
-  padding: 0.375rem 0.75rem;
+  border-radius: 14px;
+  min-height: 42px;
+  padding: 0.45rem 0.85rem;
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
@@ -205,22 +241,27 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.15rem 0.48rem;
-  border-radius: 4px;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   flex: none;
 }
 
-/* MapLibre controles adaptados a paleta institucional */
 .maplibregl-ctrl-group {
-  background: var(--surface-panel) !important;
-  border: 1px solid var(--border-strong) !important;
-  box-shadow: none !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  border-radius: 16px !important;
+  overflow: hidden;
 }
 
 .maplibregl-ctrl-group button {
+  width: 42px !important;
+  height: 42px !important;
   background-color: transparent !important;
 }
 
@@ -229,28 +270,31 @@ body,
 }
 
 .maplibregl-popup-content {
-  background: var(--surface-panel) !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
   color: var(--ink-primary) !important;
-  border: 1px solid var(--border-strong) !important;
-  border-radius: 6px !important;
-  padding: 10px 12px !important;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 18px !important;
+  padding: 12px 15px !important;
+  box-shadow: var(--glass-shadow) !important;
   font-family: var(--font-sans) !important;
 }
 
 .maplibregl-popup-tip {
-  border-top-color: var(--surface-panel) !important;
-  border-bottom-color: var(--surface-panel) !important;
+  display: none !important;
 }
 
-/* Diálogos modales nativos accesibles y campos OTP (WCAG 2.1 AA) */
 dialog.eden-modal-dialog {
-  background-color: var(--surface-panel);
+  background: var(--glass-bg);
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
   color: var(--ink-primary);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  border-radius: 24px;
   padding: 0;
-  width: min(92vw, 480px);
+  width: min(92vw, 490px);
   max-height: 88vh;
   margin: auto;
 }
@@ -260,17 +304,18 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background-color: rgba(5, 8, 12, 0.72);
+  background-color: rgba(5, 8, 12, 0.62);
+  backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
 .eden-otp-input {
   width: 100%;
-  background-color: var(--surface-canvas);
+  background-color: var(--surface-elevated);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 14px;
   font-family: var(--font-mono);
   font-size: 1.125rem;
   letter-spacing: 0.24em;

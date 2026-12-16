@@ -4,9 +4,12 @@ import {
   Bell,
   BellRinging,
   Bus,
+  CaretDown,
+  CaretUp,
   CheckCircle,
   Copy,
   Crosshair,
+  Cube,
   Heart,
   Leaf,
   MapPin,
@@ -48,10 +51,18 @@ import {
 } from '@eden/contracts';
 import { EDOMEX_MUNICIPALITIES, EDOMEX_ROUTES_CATALOG } from '@eden/edomex-catalog';
 import { haversineMeters, planOriginDestinationTrips } from '@eden/geo-engine';
+import {
+  humanizeLedgerStatus,
+  humanizeLedgerTxType,
+  humanizeSignalFreshness,
+  humanizeSosStatus,
+  VehicleStudioRender,
+} from '@eden/ui-3d-fleet';
 import { CitizenMap } from './components/CitizenMap.tsx';
 import { playArrivalChime } from './lib/audioAlert.ts';
 import {
   CURATED_STATION_PROMOTIONS,
+  computeEffectiveFreshness,
   formatAgeSeconds,
   formatDistanceMeters,
   formatEtaSeconds,
@@ -187,6 +198,7 @@ export function App() {
   const [fleetKindFilter, setFleetKindFilter] = useState<'ALL' | EdomexFleetVisualKind>('ALL');
   const [followedVehicleId, setFollowedVehicleId] = useState<string | null>(null);
   const [pitch3d, setPitch3d] = useState(true);
+  const [sheetOpen, setSheetOpen] = useState(true);
   const [publicAdvisories, setPublicAdvisories] = useState<Incident[]>([]);
   const [, setTick] = useState(0);
 
@@ -837,172 +849,331 @@ export function App() {
     return best;
   }, [visibleMapVehicles, origin.latitude, origin.longitude]);
 
+  const routeModeToVisualKind = (mode: TransitRoute['mode']): EdomexFleetVisualKind => {
+    switch (mode) {
+      case 'BRT_MEXIBUS':
+        return 'MEXIBUS';
+      case 'TROLEBUS_METROPOLITANO':
+        return 'TROLEBUS';
+      case 'MICROBUS_CONCESIONADO':
+        return 'MICROBUS';
+      case 'COMBI_ALIMENTADORA':
+        return 'COMBI';
+      default:
+        return 'CAMION';
+    }
+  };
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden">
-      {/* BARRA SUPERIOR CÍVICA CIUDADANA */}
-      <header className="civic-panel z-30 flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2">
-        <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-9 w-9 items-center justify-center rounded-xl font-extrabold text-white"
-            style={{ backgroundColor: 'var(--accent-eden)' }}
-          >
-            <MapTrifold size={20} weight="fill" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold tracking-tight">EDEN MOVILIDAD</span>
-              <span
-                className="rounded-md px-2 py-0.5 text-[11px] font-bold"
-                style={{
-                  backgroundColor: 'var(--accent-eden-soft)',
-                  color: 'var(--accent-eden)',
-                }}
-              >
-                Ciudadano · Estado de México
-              </span>
-            </div>
-            <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-              {liveVehicles.length} unidades monitoreadas · {routes.length} líneas viales · Sin registro obligatorio
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isOfflineCacheMode && (
-            <span
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold"
-              style={{
-                backgroundColor: 'var(--status-warning-bg)',
-                color: 'var(--status-warning)',
-              }}
-            >
-              <WifiSlash size={15} />
-              Catálogo Offline ({new Date(cacheTimestamp).toLocaleTimeString('es-MX')})
-            </span>
-          )}
-
-          {/* Modo de Bajo Consumo de Datos */}
-          <button
-            type="button"
-            onClick={() => {
-              const next = { ...prefs, lowDataMode: !prefs.lowDataMode };
-              setPrefs(next);
-              savePreferences(next);
-            }}
-            className="civic-elevated civic-transition flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold"
-            style={{
-              borderColor: prefs.lowDataMode ? 'var(--accent-eden)' : 'var(--border-subtle)',
-              color: prefs.lowDataMode ? 'var(--accent-eden)' : 'var(--ink-primary)',
-            }}
-          >
-            <Leaf size={15} weight={prefs.lowDataMode ? 'fill' : 'regular'} />
-            {prefs.lowDataMode ? 'Ahorro Datos Activo' : 'Modo Bajo Datos'}
-          </button>
-
-          {/* Botón SOS Rápido siempre visible */}
-          <button
-            type="button"
-            onClick={() => {
-              setTab('safety');
-              void handleTriggerPassengerSos();
-            }}
-            className="civic-transition flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold text-white"
-            style={{ backgroundColor: 'var(--status-critical)' }}
-          >
-            <ShieldWarning size={16} weight="fill" />
-            SOS
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'solar' ? 'night' : 'solar'))}
-            className="civic-elevated flex cursor-pointer items-center justify-center rounded-lg p-2"
-            aria-label="Cambiar entre tema solar claro y nocturno"
-          >
-            {theme === 'solar' ? <Moon size={16} /> : <Sun size={16} />}
-          </button>
-        </div>
-      </header>
-
-      {/* Avisos o alertas de llegada */}
-      {(banner || errorMsg || publicAdvisories.length > 0) && (
-        <div
-          className="z-30 flex items-center justify-between border-b px-4 py-1.5 text-xs font-semibold"
-          style={{
-            backgroundColor: errorMsg
-              ? 'var(--status-critical-bg)'
-              : banner
-                ? 'var(--accent-eden-soft)'
-                : 'var(--status-warning-bg)',
-            color: errorMsg
-              ? 'var(--status-critical)'
-              : banner
-                ? 'var(--accent-eden)'
-                : 'var(--status-warning)',
-            borderColor: 'var(--border-subtle)',
+    <div className="relative h-screen w-screen overflow-hidden select-none">
+      {/* ESCENARIO ESPACIAL PRINCIPAL: MAPA 3D VIVO 100VW x 100VH DE BORDE A BORDE */}
+      <div className="fixed inset-0 z-0">
+        <CitizenMap
+          theme={theme}
+          lowDataMode={prefs.lowDataMode}
+          routes={routes}
+          selectedRouteId={selectedRouteId}
+          directionId={directionId}
+          selectedStopId={selectedStopId}
+          selectedVehicleId={followedVehicleId}
+          liveVehicles={visibleMapVehicles}
+          followedVehicleId={followedVehicleId}
+          pitch3d={pitch3d}
+          selectedItinerary={tab === 'planner' ? selectedItinerary : null}
+          originPoint={tab === 'planner' ? origin : null}
+          destinationPoint={tab === 'planner' ? destination : null}
+          mapClickMode={mapClickMode}
+          onSelectRoute={(rId) => {
+            setSelectedItineraryId(null);
+            setSelectedRouteId(rId);
+            setTab('routes');
+            setSheetOpen(true);
           }}
-        >
-          <span className="truncate">
-            {errorMsg ??
-              banner ??
-              `Aviso vial: ${publicAdvisories[0]?.title} — ${publicAdvisories[0]?.description}`}
-          </span>
-          {(banner || errorMsg) && (
+          onSelectStop={(sId, rId) => {
+            void handleInspectStop(sId, rId);
+            setSheetOpen(true);
+          }}
+          onSelectVehicle={(vId) => setFollowedVehicleId(vId)}
+          onMapPickCoordinate={(lat, lon) => {
+            if (mapClickMode === 'SET_ORIGIN') {
+              const nextOrig: GeoPointSelection = {
+                label: `Punto elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+                latitude: lat,
+                longitude: lon,
+                source: 'MAP_PIN',
+              };
+              setOrigin(nextOrig);
+              setMapClickMode('NONE');
+              void executeTripPlan(nextOrig, destination, requireAccessible);
+            } else if (mapClickMode === 'SET_DESTINATION') {
+              const nextDest: GeoPointSelection = {
+                label: `Destino elegido (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+                latitude: lat,
+                longitude: lon,
+                source: 'MAP_PIN',
+              };
+              setDestination(nextDest);
+              setMapClickMode('NONE');
+              void executeTripPlan(origin, nextDest, requireAccessible);
+            }
+          }}
+        />
+      </div>
+
+      {/* CÁPSULA SUPERIOR FLOTANTE DE VIDRIO ÓPTICO ("¿A dónde vas?" + Píldoras de Modalidad + SOS) */}
+      <header className="pointer-events-none fixed top-3 right-3 left-3 z-30 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Cápsula de marca + Disparador rápido "¿A dónde vas?" */}
+          <div className="glass-pill pointer-events-auto flex max-w-full items-center gap-2 px-2.5 py-1.5">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white"
+              style={{ backgroundColor: 'var(--accent-eden)' }}
+            >
+              <MapTrifold size={20} weight="fill" />
+            </div>
+
             <button
               type="button"
-              className="ml-3 cursor-pointer border-0 bg-transparent p-0.5"
-              style={{ color: 'inherit' }}
               onClick={() => {
-                setBanner(null);
-                setErrorMsg(null);
+                setTab('planner');
+                setSheetOpen(true);
+              }}
+              className="flex min-h-[44px] cursor-pointer flex-col justify-center border-0 bg-transparent px-2 text-left"
+            >
+              <span className="text-[11px] font-bold tracking-wide" style={{ color: 'var(--accent-eden)' }}>
+                ¿A dónde vas hoy? · {liveVehicles.length} unidades en ruta
+              </span>
+              <span className="max-w-[230px] truncate text-xs font-bold sm:max-w-[340px]" style={{ color: 'var(--ink-primary)' }}>
+                {origin.label} → {destination.label}
+              </span>
+            </button>
+          </div>
+
+          {/* Controles flotantes derechos (Ahorro datos, Vista 3D, Tema, SOS siempre accesible) */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            {isOfflineCacheMode && (
+              <span
+                className="glass-pill flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-bold"
+                style={{ color: 'var(--status-warning)' }}
+              >
+                <WifiSlash size={16} />
+                <span className="hidden sm:inline">Modo sin red</span>
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPitch3d((p) => !p)}
+              aria-label="Alternar perspectiva tridimensional del mapa"
+              className="glass-pill civic-transition flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center gap-1.5 px-3.5 text-xs font-bold"
+              style={{
+                color: pitch3d ? 'var(--accent-eden)' : 'var(--ink-secondary)',
               }}
             >
-              <X size={14} />
+              <Cube size={18} weight={pitch3d ? 'fill' : 'regular'} />
+              <span className="hidden sm:inline">{pitch3d ? '3D Activo' : '2D'}</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = { ...prefs, lowDataMode: !prefs.lowDataMode };
+                setPrefs(next);
+                savePreferences(next);
+              }}
+              aria-label="Alternar modo de ahorro de datos móviles"
+              className="glass-pill civic-transition flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center gap-1.5 px-3 text-xs font-bold"
+              style={{
+                color: prefs.lowDataMode ? 'var(--accent-eden)' : 'var(--ink-secondary)',
+              }}
+            >
+              <Leaf size={17} weight={prefs.lowDataMode ? 'fill' : 'regular'} />
+              <span className="hidden lg:inline">
+                {prefs.lowDataMode ? 'Bajo consumo activo' : 'Bajo consumo'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'solar' ? 'night' : 'solar'))}
+              className="glass-pill civic-transition flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center"
+              aria-label="Cambiar entre vidrio solar claro y cristal nocturno"
+            >
+              {theme === 'solar' ? <Moon size={18} /> : <Sun size={18} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTab('safety');
+                setSheetOpen(true);
+                void handleTriggerPassengerSos();
+              }}
+              className="civic-transition flex min-h-[48px] cursor-pointer items-center gap-1.5 rounded-full border-0 px-4 text-xs font-extrabold text-white shadow-lg"
+              style={{ backgroundColor: 'var(--status-critical)' }}
+            >
+              <ShieldWarning size={18} weight="fill" />
+              <span>SOS</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Píldoras táctiles flotantes de modalidad con miniatura visual 3/4 */}
+        <div className="civic-scroll pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto pb-1">
+          {(
+            [
+              { id: 'ALL', label: 'Toda la red', kind: null },
+              { id: 'COMBI', label: 'Combi', kind: 'COMBI' },
+              { id: 'MICROBUS', label: 'Microbús', kind: 'MICROBUS' },
+              { id: 'CAMION', label: 'Camión', kind: 'CAMION' },
+              { id: 'MEXIBUS', label: 'Mexibús', kind: 'MEXIBUS' },
+              { id: 'TROLEBUS', label: 'Trolebús', kind: 'TROLEBUS' },
+            ] as const
+          ).map((item) => {
+            const active = fleetKindFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setFleetKindFilter(item.id)}
+                className="glass-pill civic-transition flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 px-3.5 py-1 text-xs font-bold"
+                style={{
+                  background: active ? 'var(--accent-eden)' : undefined,
+                  color: active ? '#FFFFFF' : 'var(--ink-primary)',
+                  borderColor: active ? 'transparent' : undefined,
+                }}
+              >
+                {item.kind && <VehicleStudioRender kind={item.kind} size="sm" />}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Avisos flotantes discretos de vidrio */}
+        {(banner || errorMsg || publicAdvisories.length > 0) && (
+          <div
+            role="status"
+            className="glass-pill pointer-events-auto flex w-fit max-w-xl items-center justify-between gap-3 px-4 py-2 text-xs font-semibold"
+            style={{
+              color: errorMsg
+                ? 'var(--status-critical)'
+                : banner
+                  ? 'var(--accent-eden)'
+                  : 'var(--status-warning)',
+            }}
+          >
+            <span className="truncate">
+              {errorMsg ??
+                banner ??
+                `Aviso vial: ${publicAdvisories[0]?.title} — ${publicAdvisories[0]?.description}`}
+            </span>
+            {(banner || errorMsg) && (
+              <button
+                type="button"
+                aria-label="Cerrar notificación"
+                className="cursor-pointer border-0 bg-transparent p-1"
+                style={{ color: 'inherit' }}
+                onClick={() => {
+                  setBanner(null);
+                  setErrorMsg(null);
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+
+      {/* TARJETA HEROICA DE UNIDAD 3D EN SEGUIMIENTO (Estilo DiDi con render 3/4 asimétrico y cifra gigante) */}
+      {followedVehicle && (
+        <div className="glass-sheet fixed top-36 right-3 z-20 flex w-[330px] max-w-[calc(100vw-1.5rem)] items-center justify-between gap-3 rounded-[26px] p-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="rounded-full px-2.5 py-0.5 font-mono-tabular text-[11px] font-extrabold text-white"
+                style={{ backgroundColor: `#${followedVehicle.routeColorHex}` }}
+              >
+                {followedVehicle.routeCode}
+              </span>
+              <span className="truncate text-xs font-bold" style={{ color: 'var(--ink-secondary)' }}>
+                {
+                  FLEET_VISUAL_KIND_LABELS[
+                    resolveFleetVisualKind(followedVehicle.vehicleType, followedVehicle.mode)
+                  ]
+                }
+              </span>
+            </div>
+            <div className="font-display-hero mt-1 text-[42px]" style={{ color: 'var(--ink-primary)' }}>
+              {followedVehicle.upcomingStops[0]
+                ? formatEtaSeconds(followedVehicle.upcomingStops[0].etaSeconds)
+                : `${Math.round(followedVehicle.speedKmh)} km/h`}
+            </div>
+            <div className="mt-1 truncate text-xs font-semibold">
+              {followedVehicle.nextStopName
+                ? `Próxima: ${followedVehicle.nextStopName}`
+                : followedVehicle.headsign}
+            </div>
+            <div className="mt-0.5 font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              Unidad {followedVehicle.economicNumber} ·{' '}
+              {humanizeSignalFreshness(
+                computeEffectiveFreshness(followedVehicle.signalFreshness, followedVehicle.recordedAt),
+              )}{' '}
+              ({formatAgeSeconds(followedVehicle.recordedAt).label})
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-2">
+            <VehicleStudioRender
+              kind={resolveFleetVisualKind(followedVehicle.vehicleType, followedVehicle.mode)}
+              accentHex={followedVehicle.routeColorHex}
+              size="md"
+            />
+            <button
+              type="button"
+              onClick={() => setFollowedVehicleId(null)}
+              className="glass-nested min-h-[38px] cursor-pointer px-3 py-1 text-xs font-bold"
+            >
+              Dejar de seguir
+            </button>
+          </div>
         </div>
       )}
 
-      {/* CONTENIDO PRINCIPAL: PANEL CIUDADANO + MAPA CON LÍNEAS TIPO GOOGLE MAPS */}
-      <div className="relative flex flex-1 flex-col overflow-hidden md:flex-row">
-        <aside className="civic-panel civic-scroll z-20 flex max-h-[48vh] w-full shrink-0 flex-col overflow-y-auto border-b p-3.5 md:max-h-none md:w-[390px] md:border-r md:border-b-0 lg:w-[430px]">
-          {/* Navegación principal ciudadana */}
-          <nav aria-label="Secciones ciudadanas" className="mb-3 grid grid-cols-4 gap-1.5">
-            {(
-              [
-                { id: 'planner', label: 'Cómo Llegar', icon: NavigationArrow },
-                { id: 'routes', label: 'Rutas y ETA', icon: Path },
-                { id: 'safety', label: 'Seguridad', icon: ShieldWarning },
-                { id: 'wallet', label: 'Pasaje QR', icon: Wallet },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className="civic-transition flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
-                    color: active ? '#FFFFFF' : 'var(--ink-secondary)',
-                  }}
-                >
-                  <Icon size={17} weight={active ? 'fill' : 'regular'} />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
+      {/* LÁMINA FLOTANTE RETRÁCTIL DE VIDRIO ÓPTICO (1 sola tarea primaria a la vez — ISO 9241) */}
+      {sheetOpen && (
+        <aside
+          aria-label="Panel contextual de movilidad"
+          className="glass-sheet civic-scroll fixed right-3 bottom-22 left-3 z-20 flex max-h-[52vh] flex-col overflow-y-auto rounded-[28px] p-4 md:top-36 md:right-auto md:bottom-24 md:left-4 md:max-h-none md:w-[415px]"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="m-0 text-lg font-extrabold">
+              {tab === 'planner'
+                ? 'Planificar viaje'
+                : tab === 'routes'
+                  ? 'Corredores y llegadas'
+                  : tab === 'wallet'
+                    ? 'Pasaje digital QR'
+                    : 'Seguridad y respaldo'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              aria-label="Minimizar panel para ver el mapa 3D completo"
+              className="glass-nested flex min-h-[40px] min-w-[40px] cursor-pointer items-center justify-center"
+            >
+              <CaretDown size={18} />
+            </button>
+          </div>
 
-          {/* SECCIÓN 1: PLANIFICADOR DE VIAJES ORIGEN-DESTINO ESTILO GOOGLE MAPS */}
+          {/* TAREA 1: PLANIFICADOR ORIGEN - DESTINO */}
           {tab === 'planner' && (
             <div className="flex flex-col gap-3">
-              <div className="civic-elevated flex flex-col gap-2.5 rounded-2xl p-3">
+              <div className="glass-nested flex flex-col gap-2.5 p-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase" style={{ color: 'var(--accent-eden)' }}>
-                    Planificador Multimodal Edomex
+                  <span className="text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
+                    Origen y destino sobre calles reales
                   </span>
                   <button
                     type="button"
@@ -1012,31 +1183,32 @@ export function App() {
                       setDestination(prevOrig);
                       void executeTripPlan(destination, prevOrig, requireAccessible);
                     }}
-                    className="civic-panel flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold"
+                    className="glass-pill flex min-h-[36px] cursor-pointer items-center gap-1 px-3 text-[11px] font-bold"
                   >
                     <ArrowsDownUp size={13} />
                     Invertir
                   </button>
                 </div>
 
-                {/* Selección de Origen */}
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] font-semibold">
-                    <span>Origen (A): {origin.label}</span>
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <label htmlFor="cit-origin-select" className="truncate">
+                      Desde: <strong>{origin.label}</strong>
+                    </label>
                     <button
                       type="button"
                       onClick={() =>
                         setMapClickMode((m) => (m === 'SET_ORIGIN' ? 'NONE' : 'SET_ORIGIN'))
                       }
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold underline"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold underline"
                       style={{ color: 'var(--accent-eden)' }}
                     >
-                      {mapClickMode === 'SET_ORIGIN' ? 'Toque el mapa...' : 'Elegir en mapa'}
+                      {mapClickMode === 'SET_ORIGIN' ? 'Toque el mapa...' : 'Marcar en mapa'}
                     </button>
                   </div>
                   <select
-                    aria-label="Seleccionar estación o municipio de origen"
-                    className="civic-panel rounded-lg px-2.5 py-2 text-xs"
+                    id="cit-origin-select"
+                    className="civic-panel min-h-[44px] rounded-xl px-3 text-xs font-medium"
                     value=""
                     onChange={(e) => {
                       const opt = placeOptions.find((p) => p.id === e.target.value);
@@ -1052,7 +1224,7 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">Cambiar estación o municipio de origen...</option>
+                    <option value="">Cambiar punto de partida...</option>
                     {placeOptions.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.label} — {p.sublabel}
@@ -1061,10 +1233,11 @@ export function App() {
                   </select>
                 </div>
 
-                {/* Selección de Destino */}
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] font-semibold">
-                    <span>Destino (B): {destination.label}</span>
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <label htmlFor="cit-dest-select" className="truncate">
+                      Hasta: <strong>{destination.label}</strong>
+                    </label>
                     <button
                       type="button"
                       onClick={() =>
@@ -1072,15 +1245,15 @@ export function App() {
                           m === 'SET_DESTINATION' ? 'NONE' : 'SET_DESTINATION',
                         )
                       }
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold underline"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold underline"
                       style={{ color: 'var(--status-critical)' }}
                     >
-                      {mapClickMode === 'SET_DESTINATION' ? 'Toque el mapa...' : 'Elegir en mapa'}
+                      {mapClickMode === 'SET_DESTINATION' ? 'Toque el mapa...' : 'Marcar en mapa'}
                     </button>
                   </div>
                   <select
-                    aria-label="Seleccionar estación o municipio de destino"
-                    className="civic-panel rounded-lg px-2.5 py-2 text-xs"
+                    id="cit-dest-select"
+                    className="civic-panel min-h-[44px] rounded-xl px-3 text-xs font-medium"
                     value=""
                     onChange={(e) => {
                       const opt = placeOptions.find((p) => p.id === e.target.value);
@@ -1096,7 +1269,7 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">Cambiar estación o municipio de destino...</option>
+                    <option value="">Cambiar destino...</option>
                     {placeOptions.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.label} — {p.sublabel}
@@ -1106,7 +1279,7 @@ export function App() {
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium">
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-1.5 text-xs font-semibold">
                     <input
                       type="checkbox"
                       checked={requireAccessible}
@@ -1115,23 +1288,23 @@ export function App() {
                         void executeTripPlan(origin, destination, e.target.checked);
                       }}
                     />
-                    <Wheelchair size={15} />
-                    Solo estaciones accesibles
+                    <Wheelchair size={16} />
+                    Acceso universal
                   </label>
 
                   <button
                     type="button"
                     onClick={() => executeTripPlan(origin, destination, requireAccessible)}
-                    className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold text-white"
+                    className="min-h-[44px] cursor-pointer rounded-full border-0 px-5 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    Calcular Ruta
+                    Buscar opciones
                   </button>
                 </div>
               </div>
 
-              {/* Viajes frecuentes de demostración en 1 toque */}
-              <div className="flex flex-wrap gap-1.5">
+              {/* Viajes rápidos en cápsulas */}
+              <div className="civic-scroll flex gap-1.5 overflow-x-auto pb-1">
                 {PRESET_JOURNEYS.map((pj) => (
                   <button
                     key={pj.id}
@@ -1141,85 +1314,103 @@ export function App() {
                       setDestination(pj.destination);
                       void executeTripPlan(pj.origin, pj.destination, requireAccessible);
                     }}
-                    className="civic-elevated cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                    className="glass-nested shrink-0 cursor-pointer px-3 py-2 text-[11px] font-semibold"
                   >
                     {pj.title}
                   </button>
                 ))}
               </div>
 
+              {/* Tarjeta destacada de unidad 3D más cercana con render 3/4 */}
               {nearestLiveVehicleInfo && (
                 <button
                   type="button"
                   onClick={() => setFollowedVehicleId(nearestLiveVehicleInfo.v.vehicleId)}
-                  className="civic-elevated flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs"
-                  title="Toca para seguir esta unidad en vivo en 3D estilo DiDi"
+                  className="glass-nested civic-transition flex w-full cursor-pointer items-center justify-between gap-3 p-3.5 text-left"
                 >
-                  <span className="flex items-center gap-1.5">
-                    <Crosshair size={15} style={{ color: 'var(--accent-eden)' }} />
-                    <span>
-                      <strong>
-                        {
-                          FLEET_VISUAL_KIND_LABELS[
-                            resolveFleetVisualKind(
-                              nearestLiveVehicleInfo.v.vehicleType,
-                              nearestLiveVehicleInfo.v.mode,
-                            )
-                          ]
-                        }
-                      </strong>{' '}
-                      más cercano: <strong>{nearestLiveVehicleInfo.v.routeCode}</strong> (
-                      {nearestLiveVehicleInfo.v.economicNumber})
-                    </span>
-                  </span>
-                  <span className="font-mono-tabular font-bold" style={{ color: 'var(--accent-eden)' }}>
-                    a {formatDistanceMeters(nearestLiveVehicleInfo.distM)} · Seguir 3D
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: 'var(--accent-eden)' }}>
+                      <Crosshair size={14} />
+                      Unidad 3D más cercana a tu origen
+                    </div>
+                    <div className="mt-0.5 truncate text-sm font-extrabold">
+                      {
+                        FLEET_VISUAL_KIND_LABELS[
+                          resolveFleetVisualKind(
+                            nearestLiveVehicleInfo.v.vehicleType,
+                            nearestLiveVehicleInfo.v.mode,
+                          )
+                        ]
+                      }{' '}
+                      · {nearestLiveVehicleInfo.v.routeCode}
+                    </div>
+                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--ink-secondary)' }}>
+                      A {formatDistanceMeters(nearestLiveVehicleInfo.distM)} · Toca para seguir en 3D
+                    </div>
+                  </div>
+                  <VehicleStudioRender
+                    kind={resolveFleetVisualKind(
+                      nearestLiveVehicleInfo.v.vehicleType,
+                      nearestLiveVehicleInfo.v.mode,
+                    )}
+                    accentHex={nearestLiveVehicleInfo.v.routeColorHex}
+                    size="md"
+                  />
                 </button>
               )}
 
-              {/* Resultados de Alternativas de Transporte */}
-              <div className="flex flex-col gap-2">
+              {/* Resultados de Itinerarios con escala tipográfica editorial */}
+              <div className="flex flex-col gap-2.5">
                 {itineraries.length === 0 ? (
-                  <div className="civic-elevated rounded-xl p-3 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    No se encontraron combinaciones directas o con 1 transbordo a menos de 2.8 km de los puntos seleccionados. Pruebe otro corredor o elija en el mapa.
+                  <div className="glass-nested p-3.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                    No encontramos combinaciones directas a menos de 4.5 km. Selecciona otra estación o toca directamente sobre un corredor del mapa.
                   </div>
                 ) : (
                   itineraries.map((it) => {
                     const selected = it.id === selectedItineraryId;
+                    const primaryTransitLeg = it.legs.find((l) => l.legType === 'TRANSIT');
+                    const visualKind = primaryTransitLeg?.mode
+                      ? routeModeToVisualKind(primaryTransitLeg.mode)
+                      : 'CAMION';
+
                     return (
                       <div
                         key={it.id}
                         onClick={() => setSelectedItineraryId(it.id)}
-                        className="civic-elevated cursor-pointer rounded-2xl p-3"
+                        className="glass-nested civic-transition cursor-pointer p-3.5"
                         style={{
                           borderColor: selected ? 'var(--accent-eden)' : 'var(--border-subtle)',
                           borderWidth: selected ? '2px' : '1px',
                         }}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold">{it.summaryTitle}</span>
-                          <span
-                            className="rounded-md px-2 py-0.5 font-mono-tabular text-xs font-extrabold"
-                            style={{
-                              backgroundColor: 'var(--accent-eden-soft)',
-                              color: 'var(--accent-eden)',
-                            }}
-                          >
-                            {it.totalDurationMinutes} min · {formatMxn(it.totalFareMxn)}
-                          </span>
-                        </div>
-
-                        <div className="mt-1 flex items-center gap-3 font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          <span>Caminata total: {formatDistanceMeters(it.totalWalkMeters)}</span>
-                          <span>
-                            {it.transferCount === 0 ? 'Directo' : `${it.transferCount} transbordo`}
-                          </span>
-                          {it.accessible && <span>Accesible</span>}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-extrabold">{it.summaryTitle}</div>
+                            <div className="mt-0.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                              {it.transferCount === 0 ? 'Viaje directo' : `${it.transferCount} transbordo`} ·{' '}
+                              Caminata {formatDistanceMeters(it.totalWalkMeters)} · {formatMxn(it.totalFareMxn)}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="font-display-hero text-[34px]" style={{ color: 'var(--accent-eden)' }}>
+                              {it.totalDurationMinutes}
+                              <span className="ml-0.5 text-xs font-bold">min</span>
+                            </div>
+                          </div>
                         </div>
 
                         {selected && (
-                          <div className="mt-2.5 flex flex-col gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                          <div className="mt-3 flex flex-col gap-2 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-bold" style={{ color: 'var(--ink-secondary)' }}>
+                                Desglose puerta a puerta
+                              </span>
+                              <VehicleStudioRender
+                                kind={visualKind}
+                                accentHex={primaryTransitLeg?.colorHex ?? '0B6E5F'}
+                                size="sm"
+                              />
+                            </div>
                             {it.legs.map((leg, idx) => (
                               <div key={idx} className="flex items-start gap-2 text-xs">
                                 {leg.legType === 'WALK' ? (
@@ -1237,7 +1428,7 @@ export function App() {
                                     {leg.durationMinutes} min · {formatDistanceMeters(leg.distanceMeters)}
                                     {leg.fareMxn > 0 ? ` · ${formatMxn(leg.fareMxn)}` : ''}
                                     {leg.liveWaitMinutes !== undefined
-                                      ? ` · Espera ~${leg.liveWaitMinutes}m (${leg.waitConfidence === 'LIVE_GPS' ? 'GPS en vivo' : 'frecuencia'})`
+                                      ? ` · Espera ~${leg.liveWaitMinutes} min (${leg.waitConfidence === 'LIVE_GPS' ? 'en tiempo real' : 'frecuencia oficial'})`
                                       : ''}
                                   </div>
                                 </div>
@@ -1250,62 +1441,41 @@ export function App() {
                   })
                 )}
               </div>
-
-              {/* Historial reciente de búsquedas */}
-              {tripHistory.length > 0 && (
-                <div className="civic-elevated rounded-xl p-2.5 text-xs">
-                  <div className="mb-1.5 font-bold">Búsquedas Recientes</div>
-                  {tripHistory.slice(0, 3).map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => {
-                        setOrigin(h.origin);
-                        setDestination(h.destination);
-                        void executeTripPlan(h.origin, h.destination, h.requireAccessible);
-                      }}
-                      className="block w-full cursor-pointer truncate border-0 bg-transparent py-1 text-left text-[11px] hover:underline"
-                      style={{ color: 'var(--ink-secondary)' }}
-                    >
-                      {h.origin.label} -&gt; {h.destination.label} ({h.bestDurationMin} min)
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           )}
 
-          {/* SECCIÓN 2: CATÁLOGO DE LÍNEAS, SENTIDO, PARADAS, HORARIOS Y ALERTAS DE ARRIBO */}
+          {/* TAREA 2: CORREDORES, PARADAS Y ARRIBOS HEROICOS */}
           {tab === 'routes' && (
             <div className="flex flex-col gap-3">
               <div className="flex gap-1.5">
                 <input
-                  className="civic-elevated flex-1 rounded-xl px-3 py-2 text-xs"
-                  placeholder="Buscar línea, destino, Mexibús, Toluca..."
+                  aria-label="Buscar línea o municipio"
+                  className="glass-nested min-h-[44px] flex-1 px-3.5 text-xs font-medium"
+                  placeholder="Buscar línea, destino, Mexibús, Combi..."
                   value={routeQuery}
                   onChange={(e) => setRouteQuery(e.target.value)}
                 />
                 <button
                   type="button"
                   onClick={() => setOnlyFavorites((f) => !f)}
-                  className="civic-elevated flex cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-bold"
+                  className="glass-nested flex min-h-[44px] cursor-pointer items-center gap-1 px-3 text-xs font-bold"
                   style={{
                     color: onlyFavorites ? 'var(--status-critical)' : 'var(--ink-secondary)',
                   }}
                 >
-                  <Heart size={15} weight={onlyFavorites ? 'fill' : 'regular'} />
-                  Favs
+                  <Heart size={16} weight={onlyFavorites ? 'fill' : 'regular'} />
+                  Favoritas
                 </button>
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">
                 <select
-                  aria-label="Filtrar región"
-                  className="civic-elevated rounded-lg px-2 py-1.5 text-xs"
+                  aria-label="Filtrar región del Estado de México"
+                  className="glass-nested min-h-[44px] px-2.5 text-xs font-medium"
                   value={regionFilter}
                   onChange={(e) => setRegionFilter(e.target.value)}
                 >
-                  <option value="ALL">Todas las Regiones</option>
+                  <option value="ALL">Todas las regiones</option>
                   {Object.entries(REGION_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v.short}
@@ -1317,10 +1487,10 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setDirectionId(0)}
-                    className="cursor-pointer rounded-lg text-xs font-bold"
+                    className="min-h-[44px] cursor-pointer rounded-2xl border-0 text-xs font-bold"
                     style={{
                       backgroundColor:
-                        directionId === 0 ? 'var(--accent-eden)' : 'var(--surface-elevated)',
+                        directionId === 0 ? 'var(--accent-eden)' : 'var(--glass-nested-bg)',
                       color: directionId === 0 ? '#fff' : 'var(--ink-secondary)',
                     }}
                   >
@@ -1329,10 +1499,10 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setDirectionId(1)}
-                    className="cursor-pointer rounded-lg text-xs font-bold"
+                    className="min-h-[44px] cursor-pointer rounded-2xl border-0 text-xs font-bold"
                     style={{
                       backgroundColor:
-                        directionId === 1 ? 'var(--accent-eden)' : 'var(--surface-elevated)',
+                        directionId === 1 ? 'var(--accent-eden)' : 'var(--glass-nested-bg)',
                       color: directionId === 1 ? '#fff' : 'var(--ink-secondary)',
                     }}
                   >
@@ -1341,18 +1511,16 @@ export function App() {
                 </div>
               </div>
 
-              {/* Tablero de llegadas en tiempo real para estación seleccionada */}
               {selectedStopId && selectedRoute && (
                 <div
-                  className="civic-elevated flex flex-col gap-2 rounded-2xl p-3"
+                  className="glass-nested flex flex-col gap-2.5 p-3.5"
                   style={{ borderColor: 'var(--accent-eden)', borderWidth: '2px' }}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-extrabold">
-                      Próximos Arribos ·{' '}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="truncate text-sm font-extrabold">
                       {selectedRoute.variants
                         .flatMap((v) => v.stops)
-                        .find((s) => s.stopId === selectedStopId)?.name ?? selectedStopId}
+                        .find((s) => s.stopId === selectedStopId)?.name ?? 'Estación'}
                     </div>
                     <button
                       type="button"
@@ -1363,84 +1531,88 @@ export function App() {
                             .find((s) => s.stopId === selectedStopId)?.name ?? 'Estación';
                         handleToggleArrivalWatch(selectedStopId, stName, selectedRoute);
                       }}
-                      className="civic-panel flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold"
+                      className="glass-pill flex min-h-[38px] cursor-pointer items-center gap-1 px-3 text-[11px] font-bold"
                     >
                       {arrivalWatches.some(
                         (w) => w.stopId === selectedStopId && w.routeId === selectedRoute.id,
                       ) ? (
                         <>
                           <BellRinging size={14} weight="fill" style={{ color: 'var(--accent-eden)' }} />
-                          Alerta Activa
+                          Aviso activo
                         </>
                       ) : (
                         <>
                           <Bell size={14} />
-                          Avisarme (&lt;=3m)
+                          Avisarme
                         </>
                       )}
                     </button>
                   </div>
 
-                  {stopArrivals.map((arr) => (
+                  {stopArrivals[0] && (
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <div className="text-[11px] font-semibold" style={{ color: 'var(--ink-secondary)' }}>
+                          Próxima unidad {stopArrivals[0].economicNumber}
+                        </div>
+                        <div className="font-display-hero text-[44px]" style={{ color: 'var(--accent-eden)' }}>
+                          {formatEtaSeconds(stopArrivals[0].etaSeconds)}
+                        </div>
+                      </div>
+                      <VehicleStudioRender
+                        kind={routeModeToVisualKind(selectedRoute.mode)}
+                        accentHex={selectedRoute.colorHex}
+                        size="md"
+                      />
+                    </div>
+                  )}
+
+                  {stopArrivals.slice(1).map((arr) => (
                     <div
                       key={`${arr.vehicleId}-${arr.routeCode}`}
-                      className="civic-panel flex items-center justify-between rounded-xl p-2 text-xs"
+                      className="flex items-center justify-between border-t pt-2 text-xs"
+                      style={{ borderColor: 'var(--border-subtle)' }}
                     >
                       <div>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-bold text-white"
-                            style={{ backgroundColor: `#${arr.routeColorHex}` }}
-                          >
-                            {arr.routeCode}
-                          </span>
-                          <span className="font-bold">{arr.economicNumber}</span>
-                        </div>
-                        <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          {OCCUPANCY_LABELS[arr.occupancyLevel].label} ·{' '}
-                          {arr.confidence === 'HIGH_LIVE_TRAFFIC' ? 'GPS en vivo' : 'Frecuencia'}
-                        </div>
+                        <span className="font-bold">{arr.economicNumber}</span> ·{' '}
+                        <span style={{ color: 'var(--ink-secondary)' }}>
+                          {OCCUPANCY_LABELS[arr.occupancyLevel].label}
+                        </span>
                       </div>
-                      <div className="text-right font-mono-tabular">
-                        <div className="text-sm font-extrabold" style={{ color: 'var(--accent-eden)' }}>
-                          {formatEtaSeconds(arr.etaSeconds)}
-                        </div>
-                        {arr.remainingDistanceM > 0 && (
-                          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                            a {formatDistanceMeters(arr.remainingDistanceM)}
-                          </div>
-                        )}
-                      </div>
+                      <span className="font-mono-tabular font-extrabold" style={{ color: 'var(--accent-eden)' }}>
+                        {formatEtaSeconds(arr.etaSeconds)}
+                      </span>
                     </div>
                   ))}
 
-                  {stopPromotions.length > 0 && (
-                    <div className="rounded-xl border border-dashed p-2 text-[11px]" style={{ borderColor: 'var(--border-strong)' }}>
+                  {stopPromotions[0] && (
+                    <div className="rounded-xl border border-dashed p-2.5 text-[11px]" style={{ borderColor: 'var(--border-strong)' }}>
                       <div className="flex items-center gap-1 font-bold">
                         <Storefront size={13} style={{ color: 'var(--accent-eden)' }} />
-                        Comercio Local Cercano: {stopPromotions[0]!.merchantName}
+                        {stopPromotions[0].merchantName}
                       </div>
                       <div style={{ color: 'var(--ink-secondary)' }}>
-                        {stopPromotions[0]!.offerTitle}
+                        {stopPromotions[0].offerTitle}
                       </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Lista de líneas y estaciones */}
               <div className="flex flex-col gap-2">
                 {filteredRoutes.map((r) => {
                   const isSel = r.id === selectedRouteId;
                   const isFav = favoriteIds.includes(r.id);
                   const variant =
                     r.variants.find((v) => v.directionId === directionId) ?? r.variants[0]!;
+                  const vKind = routeModeToVisualKind(r.mode);
                   return (
                     <div
                       key={r.id}
-                      className="civic-elevated rounded-2xl p-3"
+                      className="glass-nested p-3.5"
                       style={{
                         borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
+                        borderWidth: isSel ? '2px' : '1px',
                       }}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -1450,50 +1622,51 @@ export function App() {
                             setSelectedItineraryId(null);
                             setSelectedRouteId(isSel ? null : r.id);
                           }}
-                          className="flex flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left"
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left"
                         >
-                          <span
-                            className="rounded-md px-2 py-0.5 font-mono-tabular text-xs font-extrabold text-white"
-                            style={{ backgroundColor: `#${r.colorHex}` }}
+                          <VehicleStudioRender kind={vKind} accentHex={r.colorHex} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="rounded-full px-2 py-0.5 font-mono-tabular text-[11px] font-extrabold text-white"
+                                style={{ backgroundColor: `#${r.colorHex}` }}
+                              >
+                                {r.code}
+                              </span>
+                              <span className="truncate text-xs font-extrabold" style={{ color: 'var(--ink-primary)' }}>
+                                {r.shortName}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {r.mode === 'TELEFERICO_MEXICABLE' ? 'Vía Aérea Mexicable' : TRANSIT_MODE_LABELS[r.mode]} · {variant.headsign}
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex flex-col items-end gap-1">
+                          <span className="font-mono-tabular text-xs font-extrabold">
+                            {formatMxn(r.fareMxn)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleFavoriteRoute(r.id)}
+                            aria-label="Guardar ruta favorita"
+                            className="cursor-pointer border-0 bg-transparent p-1"
+                            style={{ color: isFav ? 'var(--status-critical)' : 'var(--ink-muted)' }}
                           >
-                            {r.code}
-                          </span>
-                          <span className="truncate text-xs font-extrabold" style={{ color: 'var(--ink-primary)' }}>
-                            {r.shortName}
-                          </span>
-                        </button>
-
-                        <span className="font-mono-tabular text-xs font-bold">
-                          {formatMxn(r.fareMxn)}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleFavoriteRoute(r.id)}
-                          aria-label="Marcar ruta favorita"
-                          className="cursor-pointer border-0 bg-transparent p-1"
-                          style={{ color: isFav ? 'var(--status-critical)' : 'var(--ink-muted)' }}
-                        >
-                          <Heart size={16} weight={isFav ? 'fill' : 'regular'} />
-                        </button>
-                      </div>
-
-                      <div className="mt-1 text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        {TRANSIT_MODE_LABELS[r.mode]} · {variant.headsign}
-                      </div>
-                      <div className="mt-0.5 font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                        Horario {r.operatingHours} · Frecuencia {r.frequencyPeakMin} min ·{' '}
-                        {variant.stops.length} paradas
+                            <Heart size={16} weight={isFav ? 'fill' : 'regular'} />
+                          </button>
+                        </div>
                       </div>
 
                       {isSel && (
-                        <div className="mt-2 flex flex-wrap gap-1 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
                           {variant.stops.map((s) => (
                             <button
                               key={s.stopId}
                               type="button"
                               onClick={() => void handleInspectStop(s.stopId, r.id)}
-                              className="civic-panel flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                              className="civic-panel flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
                             >
                               <MapPin size={12} style={{ color: `#${r.colorHex}` }} />
                               {s.sequence}. {s.name}
@@ -1508,220 +1681,29 @@ export function App() {
             </div>
           )}
 
-          {/* SECCIÓN 3: SEGURIDAD FÍSICA SOS, COMPARTIR VIAJE Y REPORTES TRUST & SAFETY */}
-          {tab === 'safety' && (
-            <div className="flex flex-col gap-3">
-              {/* Botón SOS Prioritario */}
-              <div
-                className="civic-elevated flex flex-col gap-2 rounded-2xl p-3.5"
-                style={{ borderColor: 'var(--status-critical)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold" style={{ color: 'var(--status-critical)' }}>
-                    EMERGENCIA FÍSICA SOS PRIORITARIA
-                  </span>
-                  <a
-                    href="tel:911"
-                    className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-extrabold text-white no-underline"
-                    style={{ backgroundColor: 'var(--status-critical)' }}
-                  >
-                    <Phone size={14} weight="fill" />
-                    Llamar 911
-                  </a>
-                </div>
-                <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                  Ingreso prioritario inmediato al Centro de Monitoreo sin exigir fotos, videos ni
-                  inicio de sesión. Este botón no sustituye al 911 ni promete despacho policial automático.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleTriggerPassengerSos}
-                  className="cursor-pointer rounded-xl py-3 text-sm font-extrabold text-white"
-                  style={{ backgroundColor: 'var(--status-critical)' }}
-                >
-                  ACTIVAR ALERTA SOS SILENCIOSA
-                </button>
-                {sosHistory[0] && (
-                  <div className="font-mono-tabular text-[11px]">
-                    Último acuse SOS: <strong>{sosHistory[0].folio}</strong> ({sosHistory[0].status})
-                  </div>
-                )}
-              </div>
-
-              {/* Compartir Viaje con Contacto de Confianza */}
-              <div className="civic-elevated flex flex-col gap-2 rounded-2xl p-3">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                  <ShareNetwork size={16} style={{ color: 'var(--accent-eden)' }} />
-                  Compartir Seguimiento de mi Viaje
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    className="civic-panel rounded-lg px-2.5 py-1.5 text-xs"
-                    placeholder="Contacto de confianza"
-                    value={shareContactName}
-                    onChange={(e) => setShareContactName(e.target.value)}
-                  />
-                  <input
-                    className="civic-panel rounded-lg px-2.5 py-1.5 text-xs"
-                    placeholder="Mi destino"
-                    value={shareDestName}
-                    onChange={(e) => setShareDestName(e.target.value)}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCreateSharedTrip}
-                  className="cursor-pointer rounded-xl py-2 text-xs font-extrabold text-white"
-                  style={{ backgroundColor: 'var(--accent-eden)' }}
-                >
-                  Generar Código de Viaje Compartido
-                </button>
-
-                {sharedTrips[0] && (
-                  <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--accent-eden)' }}>
-                    Código activo: <strong>{sharedTrips[0].shareToken}</strong> · Línea {sharedTrips[0].routeCode}
-                  </div>
-                )}
-
-                <div className="mt-1 flex gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <input
-                    className="civic-panel flex-1 rounded-lg px-2.5 py-1.5 font-mono-tabular text-xs"
-                    placeholder="Consultar código TRK-..."
-                    value={verifyShareTokenInput}
-                    onChange={(e) => setVerifyShareTokenInput(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleVerifySharedTrip}
-                    className="civic-panel cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-bold"
-                  >
-                    Verificar
-                  </button>
-                </div>
-                {verifiedSharedTripInfo && (
-                  <div className="rounded-lg p-2 text-xs" style={{ backgroundColor: 'var(--accent-eden-soft)' }}>
-                    {verifiedSharedTripInfo}
-                  </div>
-                )}
-              </div>
-
-              {/* Calificación del Servicio y Reporte Ciudadano con Identidad Protegida */}
-              <div className="civic-elevated flex flex-col gap-2 rounded-2xl p-3">
-                <div className="text-xs font-extrabold">
-                  Calificar Unidad o Reportar Irregularidad (Trust & Safety)
-                </div>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setReportRating(st)}
-                      className="cursor-pointer border-0 bg-transparent p-1"
-                      style={{
-                        color: st <= reportRating ? '#D97706' : 'var(--ink-muted)',
-                      }}
-                    >
-                      <Star size={18} weight={st <= reportRating ? 'fill' : 'regular'} />
-                    </button>
-                  ))}
-                  <span className="ml-1 text-xs font-semibold">{reportRating}/5</span>
-                </div>
-
-                <select
-                  className="civic-panel rounded-lg px-2.5 py-2 text-xs"
-                  value={reportCategory}
-                  onChange={(e) => setReportCategory(e.target.value)}
-                >
-                  {Object.entries(TRUST_CATEGORY_LABELS).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
-
-                <textarea
-                  rows={2}
-                  className="civic-panel rounded-lg p-2 text-xs"
-                  placeholder="Describa los hechos (su identidad jamás se revela al conductor)..."
-                  value={reportDesc}
-                  onChange={(e) => setReportDesc(e.target.value)}
-                />
-
-                <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                  <input
-                    type="checkbox"
-                    checked={consentLocation}
-                    onChange={(e) => setConsentLocation(e.target.checked)}
-                  />
-                  Autorizo corroboración contextual de horario y corredor
-                </label>
-
-                <button
-                  type="button"
-                  onClick={handleSubmitCitizenReport}
-                  className="civic-panel cursor-pointer rounded-xl py-2 text-xs font-extrabold"
-                >
-                  Enviar Reporte con Folio Protegido
-                </button>
-
-                {/* Seguimiento de estado del reporte en los 6 estados */}
-                <div className="mt-1 flex gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <input
-                    className="civic-panel flex-1 rounded-lg px-2.5 py-1.5 font-mono-tabular text-xs"
-                    placeholder="Consultar folio TS-..."
-                    value={folioLookup}
-                    onChange={(e) => setFolioLookup(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleLookupFolio}
-                    className="civic-panel cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-bold"
-                  >
-                    Estado
-                  </button>
-                </div>
-
-                {folioLookupResult && (
-                  <div className="rounded-xl p-2 text-xs" style={{ backgroundColor: 'var(--surface-panel)' }}>
-                    <div className="font-mono-tabular font-bold">
-                      {folioLookupResult.folio} · Línea {folioLookupResult.routeCode}
-                    </div>
-                    <div className="mt-0.5" style={{ color: 'var(--accent-eden)' }}>
-                      Estado actual:{' '}
-                      <strong>
-                        {TRUST_STATUS_STEPS.find((s) => s.status === folioLookupResult.status)
-                          ?.label ?? folioLookupResult.status}
-                      </strong>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* SECCIÓN 4: BILLETERA DIGITAL MOVIMEX, PASE QR ED25519 Y CUENTA OPCIONAL */}
+          {/* TAREA 3: BILLETERA Y PASE QR ED25519 (Cero enums crudos) */}
           {tab === 'wallet' && (
             <div className="flex flex-col gap-3">
-              <div className="civic-elevated flex flex-col gap-2 rounded-2xl p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold" style={{ color: 'var(--ink-secondary)' }}>
-                    Saldo Disponible Movimex Digital
+              <div className="glass-nested flex flex-col gap-2 p-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold" style={{ color: 'var(--ink-secondary)' }}>
+                    Saldo Movimex Digital
                   </span>
-                  <span className="font-mono-tabular text-xs font-semibold">
-                    Cupo offline: {offlineTripsLeft}/3 viajes
+                  <span className="font-mono-tabular font-semibold">
+                    Viajes sin red disponibles: {offlineTripsLeft}/3
                   </span>
                 </div>
-                <div className="font-mono-tabular text-2xl font-extrabold" style={{ color: 'var(--accent-eden)' }}>
+                <div className="font-display-hero text-[44px]" style={{ color: 'var(--accent-eden)' }}>
                   {formatMinorMxn(walletBalanceMinor)}
                 </div>
 
-                <div className="flex gap-1.5 pt-1">
+                <div className="flex gap-1.5 pt-2">
                   {[20, 50, 100].map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => setTopupAmountPesos(amt)}
-                      className="civic-panel flex-1 cursor-pointer rounded-lg py-1.5 font-mono-tabular text-xs font-bold"
+                      className="civic-panel min-h-[44px] flex-1 cursor-pointer rounded-xl font-mono-tabular text-xs font-bold"
                       style={{
                         borderColor:
                           topupAmountPesos === amt ? 'var(--accent-eden)' : 'var(--border-subtle)',
@@ -1733,37 +1715,36 @@ export function App() {
                   <button
                     type="button"
                     onClick={handleTopupWallet}
-                    className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold text-white"
+                    className="min-h-[44px] cursor-pointer rounded-xl border-0 px-4 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    Recargar (Token PSP)
+                    Recargar ${topupAmountPesos}
                   </button>
                 </div>
-                <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                  Cumplimiento PCI-DSS: Nunca almacenamos números de tarjeta ni CVV; toda recarga opera mediante tokens de proveedor certificado.
+                <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                  Protección PCI-DSS: recargas tokenizadas sin almacenar números de tarjeta ni códigos de seguridad.
                 </div>
               </div>
 
-              {/* Emisor de Código QR Dinámico Firmado con Ed25519 */}
-              <div className="civic-elevated flex flex-col items-center gap-2.5 rounded-2xl p-3.5">
+              <div className="glass-nested flex flex-col items-center gap-2.5 p-4">
                 <div className="flex w-full items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-extrabold">
-                    <QrCode size={17} style={{ color: 'var(--accent-eden)' }} />
-                    Pase de Abordaje QR Ed25519
+                    <QrCode size={18} style={{ color: 'var(--accent-eden)' }} />
+                    Pase dinámico firmado Ed25519
                   </span>
                   <button
                     type="button"
                     onClick={handleIssueDynamicQr}
-                    className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-extrabold text-white"
+                    className="min-h-[40px] cursor-pointer rounded-full border-0 px-4 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    Generar QR
+                    Generar pase QR
                   </button>
                 </div>
 
                 {activeQrPass && encodedQr && (
                   <>
-                    <div className="rounded-xl bg-white p-3">
+                    <div className="rounded-2xl bg-white p-3 shadow-sm">
                       <svg
                         viewBox={`-2 -2 ${encodedQr.size + 4} ${encodedQr.size + 4}`}
                         className="h-44 w-44"
@@ -1781,39 +1762,36 @@ export function App() {
                       </svg>
                     </div>
                     <div className="w-full text-center font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Tope autorizado: {formatMinorMxn(activeQrPass.maxFareMinorMxn)} · Nonce único anti-replay
+                      Tope autorizado: {formatMinorMxn(activeQrPass.maxFareMinorMxn)} · Protección anti-reuso activa
                     </div>
                     <button
                       type="button"
                       onClick={() => {
                         void navigator.clipboard?.writeText(activeQrPass.qrPayload);
-                        setBanner(
-                          'Cadena EDENQR1 copiada. Péguela en el Validador de la App Conductor (:5174).',
-                        );
+                        setBanner('Pase QR copiado para validar en la Cabina del Conductor.');
                       }}
-                      className="civic-panel flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold"
+                      className="civic-panel flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold"
                     >
-                      <Copy size={14} />
-                      Copiar Cadena EDENQR1 para Validador (:5174)
+                      <Copy size={15} />
+                      Copiar pase para validador a bordo
                     </button>
                   </>
                 )}
               </div>
 
-              {/* Comprobantes recientes */}
               {walletTxs.length > 0 && (
-                <div className="civic-elevated flex flex-col gap-1.5 rounded-2xl p-3 text-xs">
-                  <div className="font-extrabold">Historial de Movimientos y Comprobantes</div>
+                <div className="glass-nested flex flex-col gap-2 p-3.5 text-xs">
+                  <div className="font-extrabold">Movimientos verificados</div>
                   {walletTxs.slice(0, 5).map((tx) => (
                     <div
                       key={tx.id}
-                      className="flex items-center justify-between border-t pt-1.5"
+                      className="flex items-center justify-between border-t pt-2"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
                       <div>
-                        <div className="font-semibold">{tx.txType}</div>
-                        <div className="font-mono-tabular text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
-                          {tx.id} · {tx.status}
+                        <div className="font-semibold">{humanizeLedgerTxType(tx.txType)}</div>
+                        <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                          {humanizeLedgerStatus(tx.status)} · <span className="font-mono-tabular">{tx.id}</span>
                         </div>
                       </div>
                       <span className="font-mono-tabular font-bold">
@@ -1824,17 +1802,16 @@ export function App() {
                 </div>
               )}
 
-              {/* Registro ciudadano opcional */}
-              <div className="civic-elevated flex flex-col gap-2 rounded-2xl p-3 text-xs">
+              <div className="glass-nested flex flex-col gap-2 p-3.5 text-xs">
                 <div className="flex items-center gap-1.5 font-extrabold">
-                  <UserCircle size={16} style={{ color: 'var(--accent-eden)' }} />
-                  Perfil Ciudadano Opcional
+                  <UserCircle size={17} style={{ color: 'var(--accent-eden)' }} />
+                  Cuenta ciudadana opcional
                 </div>
                 {authSession ? (
                   <div className="flex items-center justify-between">
                     <span>
                       <CheckCircle size={14} className="mr-1 inline" style={{ color: 'var(--accent-eden)' }} />
-                      Sesión activa: <strong>{authSession.user.fullName}</strong>
+                      <strong>{authSession.user.fullName}</strong>
                     </span>
                     <button
                       type="button"
@@ -1842,30 +1819,33 @@ export function App() {
                         setAuthSession(null);
                         saveAuthSession(null);
                       }}
-                      className="civic-panel cursor-pointer rounded-lg px-2 py-1 text-[11px]"
+                      className="civic-panel min-h-[38px] cursor-pointer rounded-lg px-3 text-xs font-semibold"
                     >
-                      Salir
+                      Cerrar sesión
                     </button>
                   </div>
                 ) : (
                   <>
                     <input
-                      className="civic-panel rounded-lg px-2.5 py-1.5 text-xs"
+                      aria-label="Nombre o alias"
+                      className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
                       placeholder="Nombre o alias"
                       value={regFullName}
                       onChange={(e) => setRegFullName(e.target.value)}
                     />
                     <div className="grid grid-cols-2 gap-1.5">
                       <input
-                        className="civic-panel rounded-lg px-2.5 py-1.5 text-xs"
+                        aria-label="Identificador de usuario"
+                        className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
                         placeholder="Usuario"
                         value={regUsername}
                         onChange={(e) => setRegUsername(e.target.value)}
                       />
                       <input
+                        aria-label="Contraseña"
                         type="password"
-                        className="civic-panel rounded-lg px-2.5 py-1.5 text-xs"
-                        placeholder="Contraseña (mín. 6)"
+                        className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
+                        placeholder="Contraseña"
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
                       />
@@ -1873,156 +1853,262 @@ export function App() {
                     <button
                       type="button"
                       onClick={handleRegisterOptionalCitizen}
-                      className="civic-panel cursor-pointer rounded-xl py-2 text-xs font-bold"
+                      className="civic-panel min-h-[44px] cursor-pointer rounded-xl text-xs font-bold"
                     >
-                      Crear Cuenta Ciudadana Opcional
+                      Activar cuenta opcional
                     </button>
                   </>
                 )}
               </div>
             </div>
           )}
-        </aside>
 
-        {/* MAPA PÚBLICO INTERACTIVO CON LÍNEAS VIALES ESTILO GOOGLE MAPS Y UNIDADES TIPO DIDI */}
-        <main className="relative flex-1 overflow-hidden">
-          <CitizenMap
-            theme={theme}
-            lowDataMode={prefs.lowDataMode}
-            routes={routes}
-            selectedRouteId={selectedRouteId}
-            directionId={directionId}
-            selectedStopId={selectedStopId}
-            liveVehicles={visibleMapVehicles}
-            followedVehicleId={followedVehicleId}
-            pitch3d={pitch3d}
-            selectedItinerary={tab === 'planner' ? selectedItinerary : null}
-            originPoint={tab === 'planner' ? origin : null}
-            destinationPoint={tab === 'planner' ? destination : null}
-            mapClickMode={mapClickMode}
-            onSelectRoute={(rId) => {
-              setSelectedItineraryId(null);
-              setSelectedRouteId(rId);
-              setTab('routes');
-            }}
-            onSelectStop={(sId, rId) => void handleInspectStop(sId, rId)}
-            onSelectVehicle={(vId) => setFollowedVehicleId(vId)}
-            onMapPickCoordinate={(lat, lon) => {
-              if (mapClickMode === 'SET_ORIGIN') {
-                const nextOrig: GeoPointSelection = {
-                  label: `Punto en Mapa (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
-                  latitude: lat,
-                  longitude: lon,
-                  source: 'MAP_PIN',
-                };
-                setOrigin(nextOrig);
-                setMapClickMode('NONE');
-                void executeTripPlan(nextOrig, destination, requireAccessible);
-              } else if (mapClickMode === 'SET_DESTINATION') {
-                const nextDest: GeoPointSelection = {
-                  label: `Destino en Mapa (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
-                  latitude: lat,
-                  longitude: lon,
-                  source: 'MAP_PIN',
-                };
-                setDestination(nextDest);
-                setMapClickMode('NONE');
-                void executeTripPlan(origin, nextDest, requireAccessible);
-              }
-            }}
-          />
-
-          {/* Selector flotante superior por tipo de unidad Edomex + Perspectiva 3D tipo DiDi */}
-          <div className="civic-panel absolute top-3 left-3 right-3 z-10 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs">
-            {(
-              [
-                { id: 'ALL', label: 'Todos' },
-                { id: 'MEXIBUS', label: 'Mexibús' },
-                { id: 'CAMION', label: 'Camiones' },
-                { id: 'MICROBUS', label: 'Microbuses' },
-                { id: 'COMBI', label: 'Combis' },
-              ] as const
-            ).map((item) => {
-              const active = fleetKindFilter === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFleetKindFilter(item.id)}
-                  className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold"
-                  style={{
-                    backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
-                    color: active ? '#FFFFFF' : 'var(--ink-secondary)',
-                  }}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setPitch3d((p) => !p)}
-              className="civic-elevated cursor-pointer rounded-lg px-2 py-1 font-mono-tabular text-[11px] font-bold"
-              style={{
-                color: pitch3d ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-              }}
-            >
-              {pitch3d ? 'Vista 3D' : 'Vista 2D'}
-            </button>
-          </div>
-
-          {/* Tarjeta flotante de seguimiento en tiempo real estilo DiDi cuando se toca una unidad */}
-          {followedVehicle && (
-            <div className="civic-panel absolute top-24 left-3 z-10 flex max-w-xs items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-xs">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-extrabold text-white"
-                    style={{ backgroundColor: `#${followedVehicle.routeColorHex}` }}
-                  >
-                    {followedVehicle.routeCode}
-                  </span>
-                  <span className="font-extrabold">
-                    {
-                      FLEET_VISUAL_KIND_LABELS[
-                        resolveFleetVisualKind(followedVehicle.vehicleType, followedVehicle.mode)
-                      ]
-                    }{' '}
-                    {followedVehicle.economicNumber}
-                  </span>
-                </div>
-                <div className="mt-0.5 font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                  {Math.round(followedVehicle.speedKmh)} km/h ·{' '}
-                  {followedVehicle.nextStopName
-                    ? `Próx: ${followedVehicle.nextStopName}`
-                    : followedVehicle.headsign}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFollowedVehicleId(null)}
-                className="civic-elevated cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold"
+          {/* TAREA 4: SEGURIDAD SOS, VIAJE COMPARTIDO Y TRUST & SAFETY */}
+          {tab === 'safety' && (
+            <div className="flex flex-col gap-3">
+              <div
+                className="glass-nested flex flex-col gap-2.5 p-4"
+                style={{ borderColor: 'var(--status-critical)', borderWidth: '1.5px' }}
               >
-                Soltar
-              </button>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold" style={{ color: 'var(--status-critical)' }}>
+                    Emergencia física prioritaria
+                  </span>
+                  <a
+                    href="tel:911"
+                    className="flex min-h-[38px] items-center gap-1 rounded-full px-3 text-xs font-extrabold text-white no-underline"
+                    style={{ backgroundColor: 'var(--status-critical)' }}
+                  >
+                    <Phone size={14} weight="fill" />
+                    Llamar 911
+                  </a>
+                </div>
+                <p className="m-0 text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+                  Envío inmediato al Centro de Monitoreo sin filtros bloqueantes ni inicio de sesión. No sustituye al 911 ni promete despacho policial automático.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTriggerPassengerSos}
+                  className="min-h-[48px] cursor-pointer rounded-2xl border-0 text-sm font-extrabold text-white"
+                  style={{ backgroundColor: 'var(--status-critical)' }}
+                >
+                  Enviar alerta SOS silenciosa
+                </button>
+                {sosHistory[0] && (
+                  <div className="text-[11px]">
+                    Último folio: <strong className="font-mono-tabular">{sosHistory[0].folio}</strong> ·{' '}
+                    {humanizeSosStatus(sosHistory[0].status)}
+                  </div>
+                )}
+              </div>
+
+              <div className="glass-nested flex flex-col gap-2 p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                  <ShareNetwork size={16} style={{ color: 'var(--accent-eden)' }} />
+                  Compartir viaje en tiempo real
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    aria-label="Contacto de confianza"
+                    className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
+                    placeholder="Contacto de confianza"
+                    value={shareContactName}
+                    onChange={(e) => setShareContactName(e.target.value)}
+                  />
+                  <input
+                    aria-label="Destino del viaje"
+                    className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
+                    placeholder="Mi destino"
+                    value={shareDestName}
+                    onChange={(e) => setShareDestName(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCreateSharedTrip}
+                  className="min-h-[44px] cursor-pointer rounded-xl border-0 text-xs font-extrabold text-white"
+                  style={{ backgroundColor: 'var(--accent-eden)' }}
+                >
+                  Crear código de acompañamiento
+                </button>
+
+                {sharedTrips[0] && (
+                  <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--accent-eden)' }}>
+                    Código activo: <strong>{sharedTrips[0].shareToken}</strong> · Línea {sharedTrips[0].routeCode}
+                  </div>
+                )}
+
+                <div className="mt-1 flex gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <input
+                    aria-label="Consultar código TRK"
+                    className="civic-panel min-h-[42px] flex-1 rounded-xl px-3 font-mono-tabular text-xs"
+                    placeholder="Verificar código TRK-..."
+                    value={verifyShareTokenInput}
+                    onChange={(e) => setVerifyShareTokenInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleVerifySharedTrip}
+                    className="civic-panel min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-bold"
+                  >
+                    Consultar
+                  </button>
+                </div>
+                {verifiedSharedTripInfo && (
+                  <div className="rounded-xl p-2.5 text-xs" style={{ backgroundColor: 'var(--accent-eden-soft)' }}>
+                    {verifiedSharedTripInfo}
+                  </div>
+                )}
+              </div>
+
+              <div className="glass-nested flex flex-col gap-2 p-3.5">
+                <div className="text-xs font-extrabold">
+                  Evaluar servicio o reportar incidencia (Identidad protegida)
+                </div>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      aria-label={`Calificar con ${st} estrellas`}
+                      onClick={() => setReportRating(st)}
+                      className="min-h-[40px] min-w-[40px] cursor-pointer border-0 bg-transparent p-1"
+                      style={{
+                        color: st <= reportRating ? '#D97706' : 'var(--ink-muted)',
+                      }}
+                    >
+                      <Star size={20} weight={st <= reportRating ? 'fill' : 'regular'} />
+                    </button>
+                  ))}
+                  <span className="ml-1 text-xs font-bold">{reportRating} de 5</span>
+                </div>
+
+                <select
+                  aria-label="Categoría del reporte"
+                  className="civic-panel min-h-[42px] rounded-xl px-3 text-xs"
+                  value={reportCategory}
+                  onChange={(e) => setReportCategory(e.target.value)}
+                >
+                  {Object.entries(TRUST_CATEGORY_LABELS).map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+
+                <textarea
+                  rows={2}
+                  aria-label="Descripción de los hechos"
+                  className="civic-panel rounded-xl p-2.5 text-xs"
+                  placeholder="Describe lo ocurrido (tu identidad permanece anónima ante el operador)..."
+                  value={reportDesc}
+                  onChange={(e) => setReportDesc(e.target.value)}
+                />
+
+                <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={consentLocation}
+                    onChange={(e) => setConsentLocation(e.target.checked)}
+                  />
+                  Autorizo corroborar horario y ubicación en el corredor
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleSubmitCitizenReport}
+                  className="civic-panel min-h-[44px] cursor-pointer rounded-xl text-xs font-extrabold"
+                >
+                  Registrar reporte con folio
+                </button>
+
+                <div className="mt-1 flex gap-1.5 border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <input
+                    aria-label="Consultar folio TS"
+                    className="civic-panel min-h-[42px] flex-1 rounded-xl px-3 font-mono-tabular text-xs"
+                    placeholder="Seguimiento de folio TS-..."
+                    value={folioLookup}
+                    onChange={(e) => setFolioLookup(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleLookupFolio}
+                    className="civic-panel min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-bold"
+                  >
+                    Revisar
+                  </button>
+                </div>
+
+                {folioLookupResult && (
+                  <div className="civic-panel rounded-xl p-2.5 text-xs">
+                    <div className="font-mono-tabular font-bold">
+                      {folioLookupResult.folio} · Línea {folioLookupResult.routeCode}
+                    </div>
+                    <div className="mt-0.5" style={{ color: 'var(--accent-eden)' }}>
+                      Etapa:{' '}
+                      <strong>
+                        {TRUST_STATUS_STEPS.find((s) => s.status === folioLookupResult.status)
+                          ?.label ?? 'En revisión humana'}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
+        </aside>
+      )}
 
-          <div className="civic-panel absolute bottom-3 left-3 right-16 z-10 flex w-fit max-w-[calc(100%-5rem)] flex-wrap items-center gap-3 rounded-xl px-3 py-1.5 text-xs">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#0B6E5F' }} />
-              Origen / Unidad en vivo
-            </span>
-            <span className="flex items-center gap-1.5 font-semibold">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#DC2626' }} />
-              Destino
-            </span>
-            <span style={{ color: 'var(--ink-secondary)' }}>
-              Toque cualquier estación para ver tiempos de arribo
-            </span>
-          </div>
-        </main>
-      </div>
+      {/* BARRA DE NAVEGACIÓN FLOTANTE INFERIOR (FLOATING GLASS DOCK DE 4 ICONOS CLAROS) */}
+      <nav
+        aria-label="Navegación principal ciudadana"
+        className="glass-pill fixed bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 p-1.5"
+      >
+        {(
+          [
+            { id: 'planner', label: 'Viajar', icon: NavigationArrow },
+            { id: 'routes', label: 'Rutas', icon: Path },
+            { id: 'wallet', label: 'Pase QR', icon: Wallet },
+            { id: 'safety', label: 'Seguridad', icon: ShieldWarning },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = sheetOpen && tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (tab === item.id && sheetOpen) {
+                  setSheetOpen(false);
+                } else {
+                  setTab(item.id);
+                  setSheetOpen(true);
+                }
+              }}
+              className="civic-transition flex min-h-[48px] cursor-pointer items-center gap-2 rounded-full border-0 px-4 text-xs font-bold"
+              style={{
+                backgroundColor: active ? 'var(--accent-eden)' : 'transparent',
+                color: active ? '#FFFFFF' : 'var(--ink-primary)',
+              }}
+            >
+              <Icon size={18} weight={active ? 'fill' : 'regular'} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+
+        {!sheetOpen && (
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            aria-label="Expandir panel activo"
+            className="glass-nested flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center rounded-full"
+          >
+            <CaretUp size={18} />
+          </button>
+        )}
+      </nav>
     </div>
   );
 }

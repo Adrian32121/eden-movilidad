@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import type { TransitRoute, VehicleType } from '@eden/contracts';
-import { getVehicleSpriteId, registerEdenTransitVehicleSprites } from '../lib/vehicleSprites.ts';
+import { snapPointToPolyline } from '@eden/geo-engine';
+import {
+  createEdenFleet3dCustomLayer,
+  type EdenFleet3dLayerController,
+  enableSubtle3dBuildings,
+  ensureAerialMexicableLayers,
+} from '@eden/ui-3d-fleet';
 
 const STYLE_DARK =
   import.meta.env.VITE_MAP_STYLE_DARK ||
@@ -44,16 +50,23 @@ export interface DriverMapProps {
   onSelectRoute: (routeId: string) => void;
 }
 
+const CABIN_VEHICLE_ID = 'cabin-own-3d-unit';
+
 export function DriverMap(props: DriverMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
+  const fleet3dRef = useRef<EdenFleet3dLayerController | null>(null);
   const onSelectRouteRef = useRef(props.onSelectRoute);
   onSelectRouteRef.current = props.onSelectRoute;
 
+  if (!fleet3dRef.current) {
+    fleet3dRef.current = createEdenFleet3dCustomLayer('driver-cabin-3d-layer');
+  }
+
   const ensureLayers = (map: maplibregl.Map, currentTheme: 'dark' | 'light') => {
-    const casingColor = currentTheme === 'dark' ? '#05080c' : '#ffffff';
-    registerEdenTransitVehicleSprites(map);
+    const isDark = currentTheme === 'dark';
+    const casingColor = isDark ? '#05080c' : '#ffffff';
 
     if (!map.getSource('driver-routes-src')) {
       map.addSource('driver-routes-src', {
@@ -67,23 +80,20 @@ export function DriverMap(props: DriverMapProps) {
         data: { type: 'FeatureCollection', features: [] },
       });
     }
-    if (!map.getSource('driver-unit-src')) {
-      map.addSource('driver-unit-src', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-    }
+
+    enableSubtle3dBuildings(map, isDark);
 
     if (!map.getLayer('driver-routes-casing')) {
       map.addLayer({
         id: 'driver-routes-casing',
         type: 'line',
         source: 'driver-routes-src',
+        filter: ['!=', ['get', 'isAerial'], true],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': casingColor,
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 10.5, 4.8],
-          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.28, 0.94],
+          'line-width': ['case', ['boolean', ['get', 'selected'], false], 11, 4.8],
+          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.25, 0.94],
         },
       });
     } else {
@@ -95,14 +105,17 @@ export function DriverMap(props: DriverMapProps) {
         id: 'driver-routes-core',
         type: 'line',
         source: 'driver-routes-src',
+        filter: ['!=', ['get', 'isAerial'], true],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 6.2, 2.8],
-          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.26, 0.98],
+          'line-width': ['case', ['boolean', ['get', 'selected'], false], 6.4, 2.8],
+          'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.24, 0.98],
         },
       });
     }
+
+    ensureAerialMexicableLayers(map, 'driver-mexicable', 'driver-routes-src', isDark);
 
     if (!map.getLayer('driver-stops-hub')) {
       map.addLayer({
@@ -125,7 +138,7 @@ export function DriverMap(props: DriverMapProps) {
         type: 'circle',
         source: 'driver-stops-src',
         paint: {
-          'circle-radius': 5.6,
+          'circle-radius': 5.8,
           'circle-color': '#ffffff',
           'circle-stroke-color': ['get', 'color'],
           'circle-stroke-width': 2.8,
@@ -133,42 +146,12 @@ export function DriverMap(props: DriverMapProps) {
       });
     }
 
-    if (!map.getLayer('driver-unit-halo')) {
-      map.addLayer({
-        id: 'driver-unit-halo',
-        type: 'circle',
-        source: 'driver-unit-src',
-        paint: {
-          'circle-radius': 24,
-          'circle-color': [
-            'case',
-            ['boolean', ['get', 'isOffRoute'], false],
-            'rgba(239, 68, 68, 0.36)',
-            'rgba(20, 184, 154, 0.30)',
-          ],
-          'circle-pitch-alignment': 'map',
-        },
-      });
-    }
-
-    if (!map.getLayer('driver-unit-symbol')) {
-      map.addLayer({
-        id: 'driver-unit-symbol',
-        type: 'symbol',
-        source: 'driver-unit-src',
-        layout: {
-          'icon-image': ['get', 'spriteId'],
-          'icon-size': 1.15,
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-pitch-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-        },
-      });
+    if (fleet3dRef.current && !map.getLayer(fleet3dRef.current.layer.id)) {
+      map.addLayer(fleet3dRef.current.layer);
     }
 
     readyRef.current = true;
+    map.triggerRepaint();
   };
 
   useEffect(() => {
@@ -179,9 +162,9 @@ export function DriverMap(props: DriverMapProps) {
       container: containerRef.current,
       style: props.theme === 'dark' ? STYLE_DARK : STYLE_LIGHT,
       center: [-99.6557, 19.2826],
-      zoom: 12.2,
-      pitch: 42,
-      maxPitch: 60,
+      zoom: 13.4,
+      pitch: 52,
+      maxPitch: 65,
       attributionControl: false,
     });
     map.addControl(
@@ -189,10 +172,7 @@ export function DriverMap(props: DriverMapProps) {
       'bottom-right',
     );
 
-    map.on('load', () => {
-      ensureLayers(map, props.theme);
-    });
-    map.on('styleimagemissing', () => registerEdenTransitVehicleSprites(map));
+    map.on('load', () => ensureLayers(map, props.theme));
 
     map.on('error', () => {
       if (!usedFallback) {
@@ -220,8 +200,11 @@ export function DriverMap(props: DriverMapProps) {
         }
       }
 
-      if (map.getLayer('driver-routes-core')) {
-        const routeFeats = map.queryRenderedFeatures(e.point, { layers: ['driver-routes-core'] });
+      const routeHitLayers = ['driver-routes-core', 'driver-mexicable-aerial-cable'].filter((id) =>
+        Boolean(map.getLayer(id)),
+      );
+      if (routeHitLayers.length > 0) {
+        const routeFeats = map.queryRenderedFeatures(e.point, { layers: routeHitLayers });
         if (routeFeats.length > 0) {
           const rId = routeFeats[0]?.properties?.routeId as string | undefined;
           if (rId) onSelectRouteRef.current(rId);
@@ -229,13 +212,19 @@ export function DriverMap(props: DriverMapProps) {
       }
     });
 
+    (window as unknown as { __edenDriverMap?: maplibregl.Map }).__edenDriverMap = map;
     mapRef.current = map;
+
     return () => {
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    fleet3dRef.current?.simulator.setRoutesCatalog(props.routes);
+  }, [props.routes]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -245,7 +234,6 @@ export function DriverMap(props: DriverMapProps) {
     map.once('style.load', () => ensureLayers(map, props.theme));
   }, [props.theme]);
 
-  // Pintar catálogo completo de líneas en el mapa y resaltar la línea activa del conductor
   useEffect(() => {
     const paint = () => {
       const map = mapRef.current;
@@ -269,6 +257,7 @@ export function DriverMap(props: DriverMapProps) {
             routeId: r.id,
             code: r.code,
             color: `#${r.colorHex}`,
+            isAerial: r.mode === 'TELEFERICO_MEXICABLE',
             selected: isSel,
             dimmed: Boolean(selectedId) && !isSel,
           },
@@ -294,7 +283,10 @@ export function DriverMap(props: DriverMapProps) {
               seq: s.sequence,
               routeCode: activeRoute!.code,
               color: `#${activeRoute!.colorHex}`,
-              isHub: s.isTerminal || s.isTransferHub,
+              isHub:
+                s.isTerminal ||
+                s.isTransferHub ||
+                activeRoute!.mode === 'TELEFERICO_MEXICABLE',
             },
             geometry: {
               type: 'Point' as const,
@@ -309,7 +301,7 @@ export function DriverMap(props: DriverMapProps) {
 
     paint();
     const t1 = setTimeout(paint, 450);
-    const t2 = setTimeout(paint, 1600);
+    const t2 = setTimeout(paint, 1500);
     const map = mapRef.current;
     map?.once('load', paint);
     return () => {
@@ -318,10 +310,9 @@ export function DriverMap(props: DriverMapProps) {
     };
   }, [props.routes, props.selectedRoute, props.directionId, props.theme]);
 
-  // Encuadrar automáticamente el recorrido cuando el conductor selecciona una línea
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !props.selectedRoute) return;
+    if (!map || !props.selectedRoute || props.driverPosition) return;
     const variant =
       props.selectedRoute.variants.find((v) => v.directionId === props.directionId) ??
       props.selectedRoute.variants[0]!;
@@ -343,21 +334,24 @@ export function DriverMap(props: DriverMapProps) {
         [minLon, minLat],
         [maxLon, maxLat],
       ],
-      { padding: 55, duration: reduced ? 0 : 750 },
+      { padding: { top: 100, bottom: 220, left: 60, right: 60 }, duration: reduced ? 0 : 750 },
     );
   }, [props.selectedRoute?.id, props.directionId]);
 
-  // Actualizar marcador Top-Down de cabina con rumbo estilo DiDi
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    const src = map.getSource('driver-unit-src') as maplibregl.GeoJSONSource | undefined;
-    if (!src) return;
+    const ctrl = fleet3dRef.current;
+    if (!ctrl) return;
 
-    if (!props.driverPosition) {
-      src.setData({ type: 'FeatureCollection', features: [] });
+    if (!props.driverPosition || !props.selectedRoute) {
+      ctrl.simulator.syncUnits([]);
+      ctrl.setFollowedVehicleId(null);
+      mapRef.current?.triggerRepaint();
       return;
     }
+
+    const activeVar =
+      props.selectedRoute.variants.find((v) => v.directionId === props.directionId) ??
+      props.selectedRoute.variants[0]!;
 
     const lon = props.driverPosition.isOffRoute
       ? props.driverPosition.longitude
@@ -366,47 +360,53 @@ export function DriverMap(props: DriverMapProps) {
       ? props.driverPosition.latitude
       : props.driverPosition.snappedLat;
 
-    const spriteId = getVehicleSpriteId(
-      props.vehicleType ?? 'BUS_STANDARD',
-      props.selectedRoute?.mode,
-      props.driverPosition.isOffRoute,
-    );
+    const snap = snapPointToPolyline(lat, lon, activeVar.coordinates);
 
-    src.setData({
-      type: 'FeatureCollection',
-      features: [
-        {
-          type: 'Feature',
-          properties: {
-            isOffRoute: props.driverPosition.isOffRoute,
-            speedKmh: props.driverPosition.speedKmh,
-            bearing: props.driverPosition.headingDeg,
-            spriteId,
-          },
-          geometry: {
-            type: 'Point',
-            coordinates: [lon, lat],
-          },
-        },
-      ],
-    });
+    ctrl.simulator.syncUnits([
+      {
+        vehicleId: CABIN_VEHICLE_ID,
+        routeId: props.selectedRoute.id,
+        routeVariantId: activeVar.id,
+        routeCode: props.selectedRoute.code,
+        routeColorHex: props.selectedRoute.colorHex,
+        vehicleType: props.vehicleType ?? 'BUS_STANDARD',
+        mode: props.selectedRoute.mode,
+        latitude: lat,
+        longitude: lon,
+        speedKmh: props.driverPosition.speedKmh,
+        headingDeg: props.driverPosition.headingDeg,
+        distanceAlongRouteM: snap.distanceAlongRouteM,
+        isOffRoute: props.driverPosition.isOffRoute,
+        isSelected: true,
+        isFollowed: props.followCabin,
+      },
+    ]);
+    ctrl.setFollowedVehicleId(props.followCabin ? CABIN_VEHICLE_ID : null);
 
-    if (props.followCabin) {
-      map.easeTo({
+    if (props.followCabin && mapRef.current && mapRef.current.getZoom() < 15.2) {
+      mapRef.current.easeTo({
         center: [lon, lat],
-        zoom: Math.max(map.getZoom(), 14.2),
-        pitch: 46,
-        duration: 750,
+        zoom: 15.8,
+        pitch: 54,
+        duration: 550,
       });
+    } else {
+      mapRef.current?.triggerRepaint();
     }
-  }, [props.driverPosition, props.followCabin, props.selectedRoute?.mode, props.vehicleType]);
+  }, [
+    props.driverPosition,
+    props.followCabin,
+    props.selectedRoute,
+    props.directionId,
+    props.vehicleType,
+  ]);
 
   return (
     <div
       ref={containerRef}
       className="h-full w-full"
       role="region"
-      aria-label="Mapa de líneas y navegación de cabina del conductor"
+      aria-label="Escenario cartográfico 3D de navegación para cabina del conductor"
     />
   );
 }

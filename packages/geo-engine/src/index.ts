@@ -231,48 +231,196 @@ export function snapPointToPolyline(
   return {
     snappedLat: bestLat,
     snappedLon: bestLon,
-    perpendicularDistanceM: Math.round(bestDistM * 10) / 10,
-    distanceAlongRouteM: Math.round(bestAlongM * 10) / 10,
-    totalLengthM: Math.round(totalLengthM * 10) / 10,
-    progressRatio: Math.round(progressRatio * 10000) / 10000,
+    perpendicularDistanceM: Math.round(bestDistM * 100) / 100,
+    distanceAlongRouteM: Math.round(bestAlongM * 1000) / 1000,
+    totalLengthM: Math.round(totalLengthM * 1000) / 1000,
+    progressRatio,
     segmentIndex: bestSegIdx,
-    segmentBearingDeg: Math.round(bestBearing * 10) / 10,
+    segmentBearingDeg: bestBearing,
   };
 }
 
+export interface PolylineSamplePoint {
+  latitude: number;
+  longitude: number;
+  headingDeg: number;
+  distanceM: number;
+  progressRatio: number;
+  segmentIndex: number;
+}
+
 /**
- * Obtiene una coordenada interpolada [lat, lon] y rumbo en una fracción [0..1] de un trazo real.
+ * Polilínea pre-indexada sobre arreglos tipados Float64Array para muestreo cinemático a 60 FPS
+ * en O(log N) mediante búsqueda binaria y cero asignaciones de basura en el bucle de animación.
+ */
+export class IndexedPolyline {
+  public readonly count: number;
+  public readonly totalLengthM: number;
+  private readonly lons: Float64Array;
+  private readonly lats: Float64Array;
+  private readonly cumDistM: Float64Array;
+  private readonly segBearingsDeg: Float64Array;
+
+  constructor(coordinates: readonly [number, number][]) {
+    const n = coordinates.length;
+    this.count = n;
+    this.lons = new Float64Array(Math.max(1, n));
+    this.lats = new Float64Array(Math.max(1, n));
+    this.cumDistM = new Float64Array(Math.max(1, n));
+    this.segBearingsDeg = new Float64Array(Math.max(1, n - 1));
+
+    if (n === 0) {
+      this.lons[0] = -99.6557;
+      this.lats[0] = 19.2826;
+      this.totalLengthM = 0;
+      return;
+    }
+
+    this.lons[0] = coordinates[0]![0];
+    this.lats[0] = coordinates[0]![1];
+    this.cumDistM[0] = 0;
+
+    let acc = 0;
+    for (let i = 1; i < n; i++) {
+      const prevLon = this.lons[i - 1]!;
+      const prevLat = this.lats[i - 1]!;
+      const currLon = coordinates[i]![0];
+      const currLat = coordinates[i]![1];
+      this.lons[i] = currLon;
+      this.lats[i] = currLat;
+
+      const d = haversineMeters(prevLat, prevLon, currLat, currLon);
+      acc += d;
+      this.cumDistM[i] = acc;
+      this.segBearingsDeg[i - 1] =
+        d > 0.05
+          ? bearingDegrees(prevLat, prevLon, currLat, currLon)
+          : i >= 2
+            ? this.segBearingsDeg[i - 2]!
+            : 0;
+    }
+
+    this.totalLengthM = acc;
+  }
+
+  /**
+   * Muestreo O(log N) por distancia acumulada en metros con suavizado angular continuo en vértices.
+   * Si se pasa `out`, muta el objeto existente sin crear basura en GC durante render() a 60 Hz.
+   */
+  public sampleAtDistance(
+    targetDistanceM: number,
+    out?: PolylineSamplePoint,
+  ): PolylineSamplePoint {
+    const dest: PolylineSamplePoint = out ?? {
+      latitude: 0,
+      longitude: 0,
+      headingDeg: 0,
+      distanceM: 0,
+      progressRatio: 0,
+      segmentIndex: 0,
+    };
+
+    if (this.count <= 1 || this.totalLengthM <= 0) {
+      dest.latitude = this.lats[0]!;
+      dest.longitude = this.lons[0]!;
+      dest.headingDeg = 0;
+      dest.distanceM = 0;
+      dest.progressRatio = 0;
+      dest.segmentIndex = 0;
+      return dest;
+    }
+
+    const clampedM =
+      targetDistanceM <= 0
+        ? 0
+        : targetDistanceM >= this.totalLengthM
+          ? this.totalLengthM
+          : targetDistanceM;
+
+    // Búsqueda binaria sobre cumDistM: encuentra i tal que cumDistM[i] <= clampedM <= cumDistM[i + 1]
+    let lo = 0;
+    let hi = this.count - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >>> 1;
+      if (this.cumDistM[mid]! <= clampedM) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    const segStartM = this.cumDistM[lo]!;
+    const segEndM = this.cumDistM[lo + 1]!;
+    const segLen = segEndM - segStartM;
+    const localM = clampedM - segStartM;
+    const localT = segLen > 1e-6 ? localM / segLen : 0;
+
+    const lonA = this.lons[lo]!;
+    const latA = this.lats[lo]!;
+    const lonB = this.lons[lo + 1]!;
+    const latB = this.lats[lo + 1]!;
+
+    dest.longitude = lonA + localT * (lonB - lonA);
+    dest.latitude = latA + localT * (latB - latA);
+    dest.distanceM = clampedM;
+    dest.progressRatio = clampedM / this.totalLengthM;
+    dest.segmentIndex = lo;
+
+    // Suavizado cinemático de giro en esquinas (ventana de anticipación/salida de 9 m)
+    const baseBearing = this.segBearingsDeg[lo]!;
+    const cornerBlendZoneM = Math.min(9, segLen * 0.42);
+    if (cornerBlendZoneM > 0.4 && localM < cornerBlendZoneM && lo > 0) {
+      const prevBearing = this.segBearingsDeg[lo - 1]!;
+      const blend = 0.5 + 0.5 * (localM / cornerBlendZoneM);
+      dest.headingDeg = interpolateBearingDeg(prevBearing, baseBearing, blend);
+    } else if (
+      cornerBlendZoneM > 0.4 &&
+      segLen - localM < cornerBlendZoneM &&
+      lo + 1 < this.count - 1
+    ) {
+      const nextBearing = this.segBearingsDeg[lo + 1]!;
+      const blend = 0.5 * (1 - (segLen - localM) / cornerBlendZoneM);
+      dest.headingDeg = interpolateBearingDeg(baseBearing, nextBearing, blend);
+    } else {
+      dest.headingDeg = baseBearing;
+    }
+
+    return dest;
+  }
+
+  public sampleAtRatio(ratio: number, out?: PolylineSamplePoint): PolylineSamplePoint {
+    const r = ratio <= 0 ? 0 : ratio >= 1 ? 1 : ratio;
+    return this.sampleAtDistance(r * this.totalLengthM, out);
+  }
+}
+
+const POLYLINE_INDEX_CACHE = new WeakMap<readonly [number, number][], IndexedPolyline>();
+
+export function getIndexedPolyline(coordinates: readonly [number, number][]): IndexedPolyline {
+  let cached = POLYLINE_INDEX_CACHE.get(coordinates);
+  if (!cached) {
+    cached = new IndexedPolyline(coordinates);
+    POLYLINE_INDEX_CACHE.set(coordinates, cached);
+  }
+  return cached;
+}
+
+/**
+ * Obtiene una coordenada interpolada [lat, lon] y rumbo en una fracción [0..1] de un trazo real
+ * utilizando búsqueda binaria O(log N) sobre IndexedPolyline.
  */
 export function samplePointAlongPolyline(
   coordinates: readonly [number, number][],
   ratio: number,
 ): { latitude: number; longitude: number; headingDeg: number; distanceM: number } {
-  const clamped = Math.max(0, Math.min(1, ratio));
-  const total = polylineLengthMeters(coordinates);
-  const targetM = clamped * total;
-
-  let acc = 0;
-  for (let i = 0; i < coordinates.length - 1; i++) {
-    const a = coordinates[i]!;
-    const b = coordinates[i + 1]!;
-    const segLen = haversineMeters(a[1], a[0], b[1], b[0]);
-    if (acc + segLen >= targetM || i === coordinates.length - 2) {
-      const localT = segLen > 0 ? Math.max(0, Math.min(1, (targetM - acc) / segLen)) : 0;
-      const lon = a[0] + localT * (b[0] - a[0]);
-      const lat = a[1] + localT * (b[1] - a[1]);
-      const headingDeg = bearingDegrees(a[1], a[0], b[1], b[0]);
-      return {
-        latitude: lat,
-        longitude: lon,
-        headingDeg,
-        distanceM: targetM,
-      };
-    }
-    acc += segLen;
-  }
-
-  const first = coordinates[0] ?? [-99.6557, 19.2826];
-  return { latitude: first[1], longitude: first[0], headingDeg: 0, distanceM: 0 };
+  const indexed = getIndexedPolyline(coordinates);
+  const sample = indexed.sampleAtRatio(ratio);
+  return {
+    latitude: sample.latitude,
+    longitude: sample.longitude,
+    headingDeg: sample.headingDeg,
+    distanceM: sample.distanceM,
+  };
 }
 
 export interface KinematicCheckInput {

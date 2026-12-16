@@ -3,43 +3,65 @@
 
 :root,
 [data-theme="dark"] {
-  --surface-canvas: #090D12;
-  --surface-panel: #111720;
-  --surface-elevated: #18212E;
-  --surface-overlay: rgba(17, 23, 32, 0.92);
-  --border-subtle: rgba(226, 234, 242, 0.10);
-  --border-strong: rgba(226, 234, 242, 0.20);
-  --ink-primary: #F1F5F9;
-  --ink-secondary: #94A3B8;
-  --ink-muted: #64748B;
-  --accent-eden: #14B89A;
-  --accent-eden-strong: #0B6E5F;
-  --accent-eden-soft: rgba(20, 184, 154, 0.14);
-  --status-warning: #F59E0B;
-  --status-warning-soft: rgba(245, 158, 11, 0.16);
-  --status-critical: #EF4444;
-  --status-critical-soft: rgba(239, 68, 68, 0.16);
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --surface-canvas: #06090E;
+  --surface-panel: rgba(15, 23, 42, 0.78);
+  --surface-elevated: rgba(30, 41, 59, 0.56);
+  --glass-bg: linear-gradient(145deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.62) 100%);
+  --glass-nested-bg: rgba(30, 41, 59, 0.54);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
+    0 24px 56px -12px rgba(2, 6, 23, 0.66);
+  --border-subtle: rgba(226, 234, 242, 0.12);
+  --border-strong: rgba(226, 234, 242, 0.22);
+  --ink-primary: #F8FAFC;
+  --ink-secondary: #CBD5E1;
+  --ink-muted: #94A3B8;
+  --accent-eden: #14B89A;
+  --accent-eden-strong: #0B6E5F;
+  --accent-eden-soft: rgba(20, 184, 154, 0.18);
+  --status-warning: #FBBF24;
+  --status-warning-soft: rgba(245, 158, 11, 0.18);
+  --status-critical: #F87171;
+  --status-critical-soft: rgba(239, 68, 68, 0.20);
+  color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --surface-canvas: #F4F5F2;
-  --surface-panel: #FFFFFF;
-  --surface-elevated: #EAECE8;
-  --surface-overlay: rgba(255, 255, 255, 0.94);
-  --border-subtle: rgba(15, 23, 32, 0.12);
+  --surface-canvas: #EAEFF1;
+  --surface-panel: rgba(255, 255, 255, 0.82);
+  --surface-elevated: rgba(255, 255, 255, 0.54);
+  --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.82) 0%, rgba(248, 250, 252, 0.64) 100%);
+  --glass-nested-bg: rgba(255, 255, 255, 0.54);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.22),
+    0 20px 50px -12px rgba(15, 23, 42, 0.18);
+  --border-subtle: rgba(15, 23, 32, 0.11);
   --border-strong: rgba(15, 23, 32, 0.22);
-  --ink-primary: #0F1720;
-  --ink-secondary: #475569;
-  --ink-muted: #64748B;
+  --ink-primary: #0B121C;
+  --ink-secondary: #334155;
+  --ink-muted: #475569;
   --accent-eden: #0B6E5F;
   --accent-eden-strong: #085448;
-  --accent-eden-soft: rgba(11, 110, 95, 0.12);
-  --status-warning: #D97706;
-  --status-warning-soft: rgba(217, 119, 6, 0.14);
+  --accent-eden-soft: rgba(11, 110, 95, 0.13);
+  --status-warning: #B45309;
+  --status-warning-soft: rgba(217, 119, 6, 0.15);
   --status-critical: #DC2626;
   --status-critical-soft: rgba(220, 38, 38, 0.14);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
@@ -56,32 +78,46 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.font-display-hero {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.cabin-panel {
-  background-color: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
+.cabin-panel,
+.cabin-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
 .cabin-elevated {
-  background-color: var(--surface-elevated);
-  border: 1px solid var(--border-subtle);
-}
-
-.cabin-glass {
-  background-color: var(--surface-overlay);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: var(--glass-nested-bg);
   border: 1px solid var(--border-subtle);
 }
 
 .cabin-btn {
   min-height: 48px;
   min-width: 48px;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -92,7 +128,7 @@ body,
 }
 
 .cabin-btn:focus-visible {
-  outline: 2px solid var(--accent-eden);
+  outline: 2.5px solid var(--accent-eden);
   outline-offset: 2px;
 }
 
@@ -101,31 +137,45 @@ body,
   min-width: 60px;
 }
 
-/* Custom MapLibre Popup matching Cabin UI */
+.maplibregl-ctrl-group {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  width: 42px !important;
+  height: 42px !important;
+  background: transparent !important;
+}
+
+[data-theme="dark"] .maplibregl-ctrl-icon {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
 .maplibregl-popup-content {
-  background: var(--surface-panel) !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
   color: var(--ink-primary) !important;
-  border: 1px solid var(--border-strong) !important;
-  border-radius: 12px !important;
-  padding: 12px 14px !important;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 18px !important;
+  padding: 12px 15px !important;
+  box-shadow: var(--glass-shadow) !important;
   font-family: var(--font-sans) !important;
 }
 
 .maplibregl-popup-tip {
-  border-top-color: var(--surface-panel) !important;
-  border-bottom-color: var(--surface-panel) !important;
+  display: none !important;
 }
 
-.maplibregl-ctrl-attrib {
-  font-size: 10px !important;
-  opacity: 0.72;
-}
-
-/* Scrollbar discreta para paneles con unidad detenida */
 .cabin-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 .cabin-scroll::-webkit-scrollbar-track {
   background: transparent;

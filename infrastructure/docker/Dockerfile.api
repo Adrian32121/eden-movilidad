@@ -13,6 +13,7 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/contracts ./packages/contracts
 COPY packages/geo-engine ./packages/geo-engine
 COPY packages/edomex-catalog ./packages/edomex-catalog
+COPY packages/ui-3d-fleet ./packages/ui-3d-fleet
 COPY services/mobility-api ./services/mobility-api
 COPY apps/web-console/package.json ./apps/web-console/package.json
 COPY apps/driver-app/package.json ./apps/driver-app/package.json
