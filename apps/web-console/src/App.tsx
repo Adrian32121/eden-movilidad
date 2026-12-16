@@ -1074,8 +1074,10 @@ export function App() {
         />
       </div>
 
+      {/* CAPA FLOTANTE DE VIDRIO ÓPTICO (FLEX SHELL SIN COLISIÓN VERTICAL) */}
+      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col gap-2.5 p-3">
       {/* CÁPSULA SUPERIOR EJECUTIVA FLOTANTE DE VIDRIO ÓPTICO */}
-      <header className="pointer-events-none fixed inset-x-3 top-3 z-30 flex flex-col gap-2">
+      <header className="pointer-events-none z-30 flex shrink-0 flex-col gap-2">
         <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2.5 rounded-[22px] px-4 py-2.5">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2.5">
@@ -1337,10 +1339,11 @@ export function App() {
         )}
       </header>
 
+      <div className="pointer-events-none relative flex min-h-0 flex-1 gap-2.5">
       {/* RIEL FLOTANTE IZQUIERDO DE MÓDULOS */}
       <nav
         aria-label="Módulos de la consola"
-        className="eden-panel pointer-events-auto fixed top-22 bottom-4 left-3 z-20 flex w-15 flex-col items-center gap-1.5 rounded-[24px] py-3 md:w-50 md:items-stretch md:px-2.5"
+        className="eden-panel pointer-events-auto z-20 flex h-full w-15 shrink-0 flex-col items-center gap-1.5 rounded-[24px] py-3 md:w-50 md:items-stretch md:px-2.5"
       >
         {navItems
           .filter((item) => (policy ? policy.allowedModules.includes(item.id) : true))
@@ -1412,7 +1415,7 @@ export function App() {
       </nav>
 
       {/* CÁPSULA FLOTANTE DE FILTRO 3D POR MODALIDAD + PERSPECTIVA 3D + SEGUIMIENTO */}
-      <div className="eden-panel pointer-events-auto fixed top-22 right-3 z-20 flex max-w-[calc(100vw-6rem)] flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-xs">
+      <div className="eden-panel pointer-events-auto absolute top-0 right-0 z-20 flex max-w-[calc(100%-4rem)] flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-xs">
         {(
           [
             { id: 'ALL', label: 'Toda la flota', kind: null },
@@ -1478,7 +1481,7 @@ export function App() {
 
       {/* PANEL OPERATIVO CONTEXTUAL FLOTANTE COLAPSABLE */}
       {drawerOpen && (
-        <aside className="eden-panel pointer-events-auto fixed top-22 bottom-4 left-20 z-20 flex w-[calc(100vw-5.75rem)] max-w-[420px] flex-col overflow-y-auto rounded-[26px] p-4 md:left-56">
+        <aside className="eden-panel pointer-events-auto z-20 flex h-full w-[calc(100vw-5.75rem)] max-w-[420px] shrink-0 flex-col overflow-y-auto rounded-[26px] p-4">
           {/* MÓDULO 1: MONITOREO EN VIVO */}
           {activeModule === 'monitoring' && (
             <div className="flex flex-col gap-3">
@@ -2871,6 +2874,8 @@ export function App() {
           )}
         </aside>
       )}
+      </div>
+      </div>
 
       {/* Leyenda Cartográfica Flotante de Vidrio Óptico */}
       <div className="eden-panel pointer-events-auto fixed right-16 bottom-4 z-10 hidden max-w-[calc(100%-16rem)] flex-wrap items-center gap-3 rounded-full px-4 py-2 text-xs lg:flex">

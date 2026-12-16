@@ -10,25 +10,25 @@ import { buildVolumetricVehicleRig, type VolumetricVehicleRig } from './models3d
  * (zoom 9.5 - 14) conserve presencia 3D legible y seleccionable estilo DiDi / Apple Maps.
  */
 export function computeSmartZoomScale(zoom: number): number {
-  if (zoom >= 16.4) return 1.15;
+  if (zoom >= 17.0) return 1.85;
   if (zoom >= 15.0) {
-    // 15.0 -> 2.1x, 16.4 -> 1.15x
-    const t = (zoom - 15.0) / 1.4;
-    return 2.1 - t * 0.95;
+    // 15.0 -> 3.6x, 17.0 -> 1.85x
+    const t = (zoom - 15.0) / 2.0;
+    return 3.6 - t * 1.75;
   }
   if (zoom >= 13.0) {
-    // 13.0 -> 5.8x, 15.0 -> 2.1x
+    // 13.0 -> 7.8x, 15.0 -> 3.6x
     const t = (zoom - 13.0) / 2.0;
-    return 5.8 - t * 3.7;
+    return 7.8 - t * 4.2;
   }
   if (zoom >= 11.0) {
-    // 11.0 -> 15.0x, 13.0 -> 5.8x
+    // 11.0 -> 18.0x, 13.0 -> 7.8x
     const t = (zoom - 11.0) / 2.0;
-    return 15.0 - t * 9.2;
+    return 18.0 - t * 10.2;
   }
   const clampedLow = Math.max(8.5, zoom);
   const t = (11.0 - clampedLow) / 2.5;
-  return 15.0 + t * 24.0;
+  return 18.0 + t * 26.0;
 }
 
 export interface EdenFleet3dLayerController {
@@ -178,6 +178,7 @@ export function createEdenFleet3dCustomLayer(
         unitTransform.multiply(rotZMatrix);
 
         entry.rig.root.matrix.copy(unitTransform);
+        entry.rig.root.matrixWorldNeedsUpdate = true;
         entry.rig.root.visible = !pose.isOfflineDark || zoom >= 11;
       }
 
