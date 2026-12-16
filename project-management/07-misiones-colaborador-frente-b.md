@@ -1,69 +1,79 @@
-# Misiones Activas para Colaborador (`T0M0CAFESIT0`) — Fase 7 Frente B (Push VAPID + WhatsApp/SMS + Watchdog SOS 60s + Expo Android)
+# Misión Prioritaria Activa para Colaborador (`T0M0CAFESIT0`) — Rediseño UI/UX Glassmorfismo Óptico Real (Mapa Borroso a través del Vidrio y Cuadros de Texto), Ergonomía Minimalista sin Exceso de Texto y App Nativa Android/iOS
 
-## Historial Verificado e Integrado en `main` (`100%`)
-1. **PR #1 (`feat/frente-a`):** CI/CD GitHub Actions, MFA TOTP RFC 6238, `PostgreSQL 17 + PostGIS 3.5 + RLS`, pasarelas Stripe/Conekta con webhooks `HMAC-SHA256` y despliegue HTTPS con Caddy.
-2. **PR #2 (`feat/rediseno-glass-3d-60fps-osrm` — Misión Prioritaria 0 `Q1–Q6` al 100%):** 20 rutas terrestres con trazado OSRM real independiente en `Ida` y `Vuelta` (`< 20 m`), Mexicable aéreo, paquete `@eden/ui-3d-fleet` (`Three.js` 3D volumétrico por modalidad a 60 FPS con `IndexedPolyline` sin `setData` por frame) y rediseño de vidrio óptico multicapa bajo ISO 9241 e ISO 9001.
-3. **Fase 7 Frente A (`feat/frente-a-avl-redis-gtfsrt-cfdi40` — Integrado en `main`):**
-   - Ingestor físico **AVL Teltonika (Codec 8 / 8 Extended con CRC-16/IBM) y Queclink (`@GTFRI` / `@GTSOS`)** en `services/mobility-api/src/avl-ingestor.ts` con autenticación Luhn de IMEI, SOS silencioso prioritario en `DIN1` y cuarentena anti-spoofing.
-   - Bus distribuido **Redis Pub/Sub (`REDIS_URL` con protocolo nativo RESP2 TCP/TLS y fallback transparente en memoria)** en `services/mobility-api/src/redis-pubsub-adapter.ts`.
-   - Interoperabilidad abierta **GTFS-Realtime v2.0 Binario (`application/x-protobuf`)** en `services/mobility-api/src/gtfs-rt-protobuf.ts` (`vehicle-positions.pb`, `trip-updates.pb`, `service-alerts.pb`) con garantía de cero filtrado de unidades en SOS.
-   - Motor fiscal **CFDI 4.0 (SAT Anexo 20)** en `services/mobility-api/src/cfdi-invoicing.ts` ligado al libro mayor (`SETTLED`) con bóvedas flotantes de vidrio óptico humanizadas en `apps/web-console` y `apps/citizen-app`.
+> **CAMBIO DE PRIORIDAD INMEDIATA (Dirección de Arte y Producto):**  
+> Ya están integrados en `main` el PR #2 (`70ed3ef`) y todo el Frente A de Fase 7 (`a53cde1`: Hardware AVL Teltonika/Queclink `DIN1` SOS, Redis Pub/Sub RESP2, GTFS-RT v2.0 `.pb` Protobuf y motor SAT CFDI 4.0 con `26/26` pruebas en verde).  
+> **Tu prioridad #1 ahora es perfeccionar radicalmente la UI/UX (Web + App Móvil Android y iOS)** siguiendo **la imagen de referencia obligatoria incluida en el repositorio**, pero haciéndola **aún más limpia, intuitiva y ergonómica (con mucho menos texto)**.
 
 ---
 
-## TU TURNO ACTIVO (Frente B) — Preparación
+## 0. PASO CERO OBLIGATORIO: Inspeccionar la Imagen de Referencia Visual
 
-Sincroniza `main` antes de abrir tu rama:
-```bash
-git checkout main
-git pull origin main
-npm install
-npm run typecheck && npm test
-git checkout -b feat/frente-b-push-whatsapp-sos-expo
-```
-*(Puedes entregar los dos bloques juntos en `feat/frente-b-push-whatsapp-sos-expo` o en dos PRs consecutivos: primero Notificaciones/Watchdog SOS y después Expo Android).*
-
-Mantén intactas las **6 Invariantes Intocables de `AGENTS.md`**, el paquete `@eden/ui-3d-fleet` y el sistema visual de vidrio óptico (cero enums crudos en la interfaz).
-
----
-
-## Bloque 1 — Web Push VAPID (`node:crypto`), WhatsApp/SMS y Watchdog SOS 60s
-
-- **Archivos objetivo:**
-  - `services/mobility-api/src/notifications-gateway.ts`
-  - `services/mobility-api/src/sos-escalation-watchdog.ts`
-  - Endpoints aditivos en `services/mobility-api/src/app.ts` y tablas aditivas en `services/mobility-api/src/db.ts`
-  - Suscripción Push humanizada en `apps/citizen-app/**` y alerta visual de escalamiento en `apps/web-console/**`
-  - Pruebas Vitest en `tests/frente-b-notifications-and-sos-watchdog.test.ts`
-- **Entregables requeridos:**
-  1. **Web Push (RFC 8292 VAPID con `node:crypto` P-256 ES256 + cifrado payload / modo `SANDBOX_LOCAL` determinista):**
-     - Endpoints `GET /api/v1/notifications/vapid-public-key`, `POST /api/v1/notifications/push/subscribe` y evaluación automática al actualizar ETAs para notificar al pasajero cuando su **Combi, Microbús, Camión, Mexibús o Trolebús** esté a `<= 3 minutos` de su parada vigilada.
-  2. **Adaptador WhatsApp Cloud API / Twilio SMS (con modo `SANDBOX_LOCAL` verificable cuando no existan credenciales externas):**
-     - Envío y verificación de código OTP telefónico (`POST /api/v1/notifications/otp/send` y `/verify`) para acreditar `reporterPhoneVerified: true` en reportes ciudadanos Trust & Safety.
-     - Despacho directo al contacto de confianza del enlace de **Compartir Viaje (`TRK-*`)** con económico, línea y vigencia.
-  3. **Watchdog Automático de Escalamiento SOS (`60 segundos`):**
-     - Si cualquier alerta SOS (de pasajero, cabina web o botón físico `DIN1` AVL) permanece en estado `PRIORITY_OPEN` por más de `60 segundos` (configurable en `sosEscalationThresholdMs` para pruebas deterministas rápidas en Vitest) sin pasar a `ACKNOWLEDGED`:
-       - Transicionar a `ESCALATED` (o incrementar `escalationLevel` a `>= 2`), agregar entrada en `timeline`, registrar `SOS_AUTO_ESCALATED_60S` en `immutable_audit_events` (`SHA-256`) y difundir evento prioritario por WebSocket + `RedisPubSubAdapter` a `ControlCenterOperator` y `StateAuthority` (jamás a canales públicos).
+Antes de escribir una sola línea de código:
+1. Sincroniza `main`:
+   ```bash
+   git checkout main
+   git pull origin main
+   npm install
+   git checkout -b feat/ui-real-glass-ergonomia-mobile
+   ```
+2. **ABRE Y ANALIZA CON `read_file` LA IMAGEN DE REFERENCIA OFICIAL:**
+   - Ruta exacta en el repositorio: **`docs/design-reference/ui-glass-reference-target.jpg`**
+   - Lee y aplica tus skills de diseño (`impeccable`, `ui-ux-pro-max`, `vercel-react-best-practices`, `expo-overview`, `vercel-react-native-skills`, y si las tienes instaladas: `antigravity-design-expert`, `design-taste-frontend`).
 
 ---
 
-## Bloque 2 — App Nativa Android/iOS de Cabina con Expo CNG (`apps/driver-mobile-expo`)
+## 1. Diagnóstico Exacto: Qué Tomar de la Imagen de Referencia y Qué Mejorar
 
-- **Directorio exclusivo de escritura:** `apps/driver-mobile-expo/**` y `docs/mobile-native-expo/**` (sin romper `apps/driver-app` web; si agregas workspace o lo mantienes con su propio `package.json` aislado para no mezclar versiones de React Native con React 19 DOM, asegúrate de que `npm run typecheck`, `npm test` y `npm run build` en la raíz sigan pasando con `0` errores).
-- **Entregables requeridos:**
-  1. Proyecto **Expo Continuous Native Generation (CNG)** configurado para operadores de **Combi, Microbús, Camión, Mexibús y Trolebús** con:
-     - `expo-location` (*Android Foreground Service* con notificación persistente exclusivamente mientras la jornada esté `ACTIVE` y detención inmediata `stopLocationUpdatesAsync` al cerrar turno — privacidad laboral).
-     - `expo-task-manager` + `expo-sqlite` (cola local `WAL` *Store-and-Forward* resistente a zonas sin cobertura celular en carretera/periferia) + `expo-secure-store` (sesión `Ed25519`).
-  2. Transmisión mediante el protocolo compacto de tuplas enteras (`POST /api/v1/telemetry/compact`), muestreo cinemático adaptativo en 3 estados (`APPROACH_OR_TURN`, `CRUISE`, `STATIONARY_DWELL`), HUD nocturno glassmorfista de cero distracciones en marcha (`> 5 km/h`), **botón SOS discreto silencioso** y lector nativo `expo-camera` para validar pases dinámicos `EDENQR1.*`.
-  3. Pruebas unitarias del motor de cola offline / muestreo adaptativo móvil en `tests/` y guía `docs/mobile-native-expo/BUILD_APK_GUIDE.md` + `eas.json` lista para generar `.apk` de ruta.
+### A. Lo que SÍ queremos exactamente como en `docs/design-reference/ui-glass-reference-target.jpg` (La Materialidad Física del Vidrio)
+1. **El mapa vivo DEBE verse desenfocado y luminoso detrás del vidrio — INCLUYENDO dentro de los cuadros de texto (`<input>`, `<select>`, buscadores) y tarjetas internas:**
+   - **Por qué hoy todavía no se ve así:** En los CSS actuales (`apps/web-console/src/styles/app.css`, `apps/citizen-app/src/styles.css`, `apps/driver-app/src/styles.css`), `--glass-bg` usa opacidades demasiado altas (`0.78`–`0.82`) y encima apila tarjetas/inputs internos con `0.52`–`0.56` (`> 91%` opaco). Eso convierte los paneles en **cajas sólidas grises/oscuras** que tapan por completo el mapa.
+   - **Cómo corregirlo físicamente:**
+     - **Translucidez real en paneles flotantes:** Bajar el alfa de fondo a **`rgba(12, 19, 34, 0.30)` – `0.40`** en cristal oscuro (estética principal protagonista, como en la imagen de referencia) y **`rgba(255, 255, 255, 0.36)` – `0.48`** en cristal claro, aplicando `backdrop-filter: blur(20px) saturate(215%) contrast(1.06)` (`-webkit-backdrop-filter` incluido).
+     - **Vidrio real en TODOS los cuadros de texto, inputs y selectores:** Prohibido usar fondos sólidos opacos en `<input>`, `<select>` o `<textarea>`. Deben ser cápsulas/campos de **cristal esmerilado translúcido** (`background: rgba(255, 255, 255, 0.06)` a `0.10` en tema oscuro / `rgba(255, 255, 255, 0.28)` en claro, `backdrop-filter: blur(16px) saturate(190%)`, borde fino `1px solid rgba(255, 255, 255, 0.22)` y halo sutil cian/esmeralda al enfocar `0 0 0 1px rgba(45, 212, 191, 0.55), 0 0 20px rgba(20, 184, 154, 0.16)`), garantizando que **el mapa borroso se perciba detrás de los cuadros de texto** sin perder contraste **WCAG AA (`>= 4.5:1`)** en la letra.
+     - **Luminancia del mapa 3D debajo del vidrio (`ConsoleMap`, `CitizenMap`, `DriverMap`):** El mapa 3D debe ocupar siempre el **`100%` del fondo (`100vw × 100vh`)** por detrás de toda la UI, realzando la luminosidad de las arterias viales principales y un sutil *glow* en los corredores OSRM para que, al pasar por debajo de los paneles e inputs, las luces de las calles y líneas de transporte se refracten con riqueza a través del vidrio (tal como se aprecia en `ui-glass-reference-target.jpg`).
+     - **Bisel especular iluminado y pestañas con luz activa:** Bordes finos de `1px` con reflejo superior blanco (`inset 0 1px 0 rgba(255, 255, 255, 0.30)`) + sutil refracción cian/esmeralda en tarjetas activas y pestañas limpias con línea inferior luminosa (`2px` con *glow* suave, estilo `Comprobante | Auditoría` de la imagen).
+
+### B. Lo que debemos hacer MEJOR y MÁS ERGONÓMICO que el mockup (Menos Texto, Cero Saturación, ISO 9241)
+1. **Recorte drástico de texto (`-55%` a `-65%` menos palabras en pantalla):**
+   - La app debe ser **intuitiva al primer vistazo sin obligar a leer párrafos**.
+   - Elimina descripciones largas, subtítulos redundantes, explicaciones técnicas de 2–3 renglones y etiquetas repetidas en `web-console`, `citizen-app` y `driver-app`.
+   - Reemplaza bloques de texto por: **ícono claro + etiqueta corta de 1 a 3 palabras + valor numérico protagonista + indicador luminoso de color (`●`)**. Si un detalle secundario es útil, muéstralo solo bajo demanda (*tooltip* o al expandir).
+2. **NO duplicar barras ni encabezados:**
+   - En la imagen de referencia aparece `EDEN MOVILIDAD` arriba y otra tarjeta `EDENMOVILIDAD` repetida justo debajo: **NO repitas el encabezado**. Deja **una sola barra superior flotante de vidrio** ultra-limpia, aireada y elegante (monograma `EM`, píldora de cobertura/estado `● En línea · 17 uds`, selector limpio de perfil y acceso rápido).
+3. **Riel lateral izquierdo 100% iconográfico de vidrio (`56px–64px` de ancho):**
+   - Tal como en `ui-glass-reference-target.jpg`, el riel izquierdo en `web-console` debe ser **compacto de solo iconos** con botón activo iluminado en cristal cian/esmeralda y etiqueta flotante al pasar el cursor (*tooltip* accesible), liberando ancho horizontal para que el mapa 3D y las tarjetas respiren.
+   - *(Regla legal del proyecto: NO pongas escudos oficiales de gobierno en la esquina inferior del riel; usa exclusivamente iconografía limpia de `@phosphor-icons/react`).*
+4. **Tarjetas Bento de Cristal con Pestañas (Cero Scroll Infinito y Cero Códigos Crudos):**
+   - Agrupa la información de cada módulo en **1 o 2 tarjetas flotantes de vidrio** compactas con pestañas internas (ej. `Flota | Detalle`, `Pagos | Factura CFDI | Bitácora`) dejando siempre una sección amplia y despejada del mapa 3D vivo con los vehículos volumétricos (`@eden/ui-3d-fleet`: **Combi, Microbús, Camión, Mexibús, Trolebús**) moviéndose a 60 FPS.
+   - **Cero códigos técnicos incluso en la Bitácora de Eventos:** Traduce también `actionCode` en la vista de auditoría (`AUTH_LOGIN_SUCCESS` -> *"Acceso verificado"*, `SHIFT_STARTED` -> *"Turno iniciado"*, `CFDI40_INVOICE_STAMPED` -> *"CFDI 4.0 timbrado"*, `SOS_ALERT_TRIGGERED` -> *"Alerta SOS activada"*) con punto luminoso de estado y botón de copiar folio.
 
 ---
 
-## Puerta de Calidad Obligatoria antes de abrir PR
+## 2. Aplicaciones Nativas Android y iOS con el Mismo Diseño de Vidrio Real (`apps/driver-mobile-expo` / Móvil)
 
-```bash
-npm run typecheck
-npm test
-npm run build
-```
-Todos los comandos deben finalizar con **`0` errores** y `100%` de pruebas aprobadas, actualizando `project-management/04-project-progress.md` con Fase 7B al `100%`.
+Construye la experiencia móvil nativa multiplataforma (**Android y iOS**) con **Expo Continuous Native Generation (CNG)** en `apps/driver-mobile-expo/` (y guía de compilación en `docs/mobile-native-expo/BUILD_APK_GUIDE.md`) respetando **exactamente la misma estética de cristal translúcido sobre mapa borroso y mínima carga de texto**:
+
+1. **Vidrio Óptico Real sobre el Mapa en iOS Y en Android:**
+   - Utiliza `expo-blur` (`<BlurView intensity={68} tint="dark" experimentalBlurMethod="dimezisBlurView" />`) sobre el mapa a pantalla completa para que **tanto en Android como en iOS** las tarjetas flotantes, los selectores de unidad/ruta y los cuadros de texto muestren el **mapa desenfocado real detrás del vidrio** (evitando el fallback gris opaco en Android), con borde especular `borderWidth: 1, borderColor: 'rgba(255,255,255,0.24)'` y radios suaves (`22–26`).
+2. **Ergonomía Móvil Intuitiva (Cero Saturación de Texto):**
+   - Tipografía `Outfit` + `Plus Jakarta Sans` + `JetBrains Mono`, controles táctiles amplios (`>= 52dp`), selector visual por tipo de unidad (**Combi, Microbús, Camión, Mexibús, Trolebús**), HUD de conducción limpia en `< 1 segundo` de lectura (`Velocidad`, `Próxima parada`, indicador luminoso de enlace GPS y botón **SOS Discreto Silencioso**).
+   - Incluye también modo/vista rápida de **Pasajero Móvil** o navegación clara entre Cabina Operador y Vista Ciudadana dentro del cliente móvil si lo deseas, manteniendo siempre el vidrio real sobre el mapa.
+3. **Ingeniería Móvil Completa de Campo:**
+   - `expo-location` (*Foreground Service* solo durante jornada `ACTIVE` y detención estricta `stopLocationUpdatesAsync` al finalizar turno), `expo-task-manager`, `expo-sqlite` (cola `WAL` *Store-and-Forward* offline), `expo-secure-store` (`Ed25519`), envío por protocolo compacto (`POST /api/v1/telemetry/compact`), muestreo adaptativo de 3 estados y lector `expo-camera` para pases QR `EDENQR1.*`.
+   - Mantén las dependencias de React Native aisladas dentro de `apps/driver-mobile-expo` para no colisionar con React 19 DOM de los workspaces web, garantizando que `npm run typecheck`, `npm test` y `npm run build` en la raíz pasen con `0` errores.
+
+---
+
+## 3. Backlog Siguiente (Fase 7B Complementaria — Si te alcanza en este turno o en el siguiente PR)
+
+Una vez verificados el rediseño de vidrio real (Web + Android/iOS):
+- **Web Push RFC 8292 VAPID (`node:crypto`)** para alertas de arribo `<= 3 min` + **WhatsApp/SMS (`SANDBOX_LOCAL` + prod)** para OTP ciudadano y enlace `TRK-*` + **Watchdog automático de escalamiento SOS a los `60 s`** sin acuse (`PRIORITY_OPEN -> ESCALATED`).
+
+---
+
+## 4. Lista de Verificación de Entrega (Puertas de Calidad en el PR)
+
+- [ ] **V1 — Vidrio Real en Paneles y Cuadros de Texto:** Capturas verificadas en `web-console`, `citizen-app` y `driver-app` demostrando que **las calles y rutas del mapa se ven desenfocadas detrás de las tarjetas y de los cuadros de texto (`<input>`/`<select>`)**, con biseles especulares como en `docs/design-reference/ui-glass-reference-target.jpg`.
+- [ ] **V2 — Ergonomía Minimalista (Menos Texto, Más Intuición):** Riel izquierdo solo de iconos, barra superior única sin duplicados, micro-copy conciso (`-55%` texto), pestañas limpias sin scroll saturado y `0` enums crudos (incluyendo bitácora de eventos humanizada).
+- [ ] **V3 — App Android y iOS con Vidrio Real (`apps/driver-mobile-expo`):** `BlurView` real (`dimezisBlurView` en Android + blur nativo iOS) sobre el mapa, HUD ergonómico, GPS background + cola offline SQLite + protocolo compacto + SOS silencioso + QR `EDENQR1.*`.
+- [ ] **V4 — Cero Regresiones e Invariantes Intactas:** Las **26+ pruebas de Vitest**, `npm run typecheck` y `npm run build` pasan con **`0` errores**, preservando `@eden/ui-3d-fleet` a 60 FPS y las 6 invariantes de seguridad, privacidad, SOS, Trust & Safety y PCI-DSS.
