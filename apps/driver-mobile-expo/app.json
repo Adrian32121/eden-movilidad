@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "Eden Movilidad",
+    "slug": "eden-movilidad-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "scheme": "edenmovilidad",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "mx.edenmovilidad.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Eden Movilidad utiliza tu ubicación únicamente durante tu jornada activa para calcular llegadas sobre corredores del Estado de México.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Durante tu turno activo como operador, la ubicación permanece activa en segundo plano y se apaga al 100% al cerrar jornada.",
+        "NSCameraUsageDescription": "Se utiliza la cámara únicamente para validar pases de abordaje QR dinámicos EDENQR1.",
+        "UIBackgroundModes": ["location"]
+      }
+    },
+    "android": {
+      "package": "mx.edenmovilidad.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#050811"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-font",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Activa telemetría únicamente con turno abierto.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite escanear códigos QR dinámicos EDENQR1 a bordo."
+        }
+      ]
+    ]
+  }
+}

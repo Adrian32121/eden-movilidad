@@ -341,6 +341,99 @@ export function enableSubtle3dBuildings(
 }
 
 /**
+ * Realza el contraste luminoso de las arterias viales del mapa base para que,
+ * al pasar por debajo de las tarjetas e inputs de vidrio óptico translúcido,
+ * las luces de calles y autopistas se refracten con nitidez a través del desenfoque.
+ */
+export function enhanceLuminousMapUnderGlass(
+  map: maplibregl.Map,
+  isDarkTheme: boolean,
+): void {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+
+  for (const layer of style.layers) {
+    if (layer.type === 'background') {
+      try {
+        map.setPaintProperty(
+          layer.id,
+          'background-color',
+          isDarkTheme ? '#050811' : '#e6eef4',
+        );
+      } catch {
+        // ignore style dialect differences
+      }
+      continue;
+    }
+
+    if (layer.type !== 'line') continue;
+    const id = layer.id.toLowerCase();
+    const isMotorwayOrTrunk =
+      id.includes('motorway') || id.includes('trunk') || id.includes('highway');
+    const isPrimaryOrMajor =
+      id.includes('primary') || id.includes('secondary') || id.includes('major');
+    const isMinorStreet =
+      id.includes('street') ||
+      id.includes('minor') ||
+      id.includes('tertiary') ||
+      id.includes('road') ||
+      id.includes('transportation');
+
+    if (!isMotorwayOrTrunk && !isPrimaryOrMajor && !isMinorStreet) continue;
+    if (id.includes('casing') || id.includes('outline')) continue;
+
+    try {
+      if (isDarkTheme) {
+        if (isMotorwayOrTrunk) {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(251, 191, 36, 0.44)');
+        } else if (isPrimaryOrMajor) {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(148, 197, 238, 0.34)');
+        } else {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(148, 163, 184, 0.21)');
+        }
+      } else {
+        if (isMotorwayOrTrunk) {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(217, 119, 6, 0.40)');
+        } else if (isPrimaryOrMajor) {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(15, 118, 110, 0.26)');
+        }
+      }
+    } catch {
+      // Algunas capas usan expresiones data-driven no sobrescribibles; continuar limpiamente
+    }
+  }
+}
+
+/**
+ * Añade un halo atmosférico suave bajo los corredores viales OSRM para refractar color vivo
+ * a través de paneles y cuadros de texto de vidrio esmerilado.
+ */
+export function ensureLuminousRouteGlowLayer(
+  map: maplibregl.Map,
+  glowLayerId: string,
+  routeSourceId: string,
+  beforeLayerId?: string,
+): void {
+  if (map.getLayer(glowLayerId)) return;
+  map.addLayer(
+    {
+      id: glowLayerId,
+      type: 'line',
+      source: routeSourceId,
+      filter: ['!=', ['get', 'isAerial'], true],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': ['get', 'color'],
+        'line-width': ['case', ['boolean', ['get', 'selected'], false], 18, 10.5],
+        'line-blur': ['case', ['boolean', ['get', 'selected'], false], 9, 5.5],
+        'line-opacity': ['case', ['boolean', ['get', 'dimmed'], false], 0.14, 0.46],
+      },
+    },
+    beforeLayerId && map.getLayer(beforeLayerId) ? beforeLayerId : undefined,
+  );
+}
+
+/**
  * Renderiza el Teleférico Mexicable (isAerial === true) como línea aérea explícita de cable de acero
  * con pilonas y etiqueta "Vía Aérea Mexicable", diferenciándolo de las rutas viales terrestres.
  */

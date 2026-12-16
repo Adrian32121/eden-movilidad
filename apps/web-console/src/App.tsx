@@ -3,21 +3,16 @@ import {
   ArrowsClockwise,
   Broadcast,
   BuildingOffice,
-  Bus,
   CaretLeft,
   CaretRight,
-  ChartBar,
   CheckCircle,
   ClockCounterClockwise,
   Compass,
+  Copy,
   Cube,
-  CurrencyCircleDollar,
   DownloadSimple,
   EyeSlash,
-  FileText,
   Flame,
-  Gavel,
-  GitBranch,
   LockKey,
   MapPin,
   MapTrifold,
@@ -33,7 +28,6 @@ import {
   Sun,
   Table,
   UserSwitch,
-  Warning,
   Wrench,
   X,
 } from '@phosphor-icons/react';
@@ -66,6 +60,8 @@ import {
   type WsServerEvent,
 } from '@eden/contracts';
 import {
+  auditActionTone,
+  humanizeAuditAction,
   humanizeBillingModel,
   humanizeConfidenceLevel,
   humanizeDocCompliance,
@@ -238,6 +234,12 @@ export function App() {
   // Navegación y territorio
   const [activeModule, setActiveModule] = useState<ConsoleModuleId>('monitoring');
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [fleetSearch, setFleetSearch] = useState('');
+  const [erpTab, setErpTab] = useState<'units' | 'docs' | 'workshop'>('units');
+  const [govTab, setGovTab] = useState<'zones' | 'query'>('zones');
+  const [safetyTab, setSafetyTab] = useState<'sos' | 'trust' | 'advisories'>('sos');
+  const [commTab, setCommTab] = useState<'cfdi' | 'payments' | 'audit' | 'gtfs'>('cfdi');
+  const [copiedAuditId, setCopiedAuditId] = useState<number | null>(null);
   const [showFleetTable, setShowFleetTable] = useState(false);
   const [regions, setRegions] = useState<Jurisdiction[]>([]);
   const [municipalities, setMunicipalities] = useState<Jurisdiction[]>([]);
@@ -1037,6 +1039,17 @@ export function App() {
 
   const openSosCount = sosAlerts.filter((a) => a.status !== 'RESOLVED').length;
 
+  const visibleFleetUnits = useMemo(() => {
+    const q = fleetSearch.trim().toLowerCase();
+    if (!q) return filteredLiveVehicles;
+    return filteredLiveVehicles.filter(
+      (v) =>
+        v.economicNumber.toLowerCase().includes(q) ||
+        v.routeCode.toLowerCase().includes(q) ||
+        v.headsign.toLowerCase().includes(q),
+    );
+  }, [filteredLiveVehicles, fleetSearch]);
+
   const navItems: Array<{
     id: ConsoleModuleId;
     label: string;
@@ -1044,18 +1057,18 @@ export function App() {
     icon: typeof Compass;
     badge?: number;
   }> = [
-    { id: 'monitoring', label: 'Monitoreo en Vivo', short: 'Flota', icon: Broadcast },
-    { id: 'routes', label: 'Rutas y Trazo Vial', short: 'Líneas', icon: Path },
-    { id: 'erp', label: 'ERP Concesionario', short: 'ERP', icon: Wrench },
-    { id: 'government', label: 'Gobierno e IA Urbana', short: 'Gobierno', icon: BuildingOffice },
+    { id: 'monitoring', label: 'Flota en Vivo', short: 'Flota', icon: Broadcast },
+    { id: 'routes', label: 'Líneas OSRM', short: 'Líneas', icon: Path },
+    { id: 'erp', label: 'Flota ERP', short: 'ERP', icon: Wrench },
+    { id: 'government', label: 'Observatorio', short: 'Gobierno', icon: BuildingOffice },
     {
       id: 'safety',
-      label: 'Centro SOS y Trust',
-      short: 'SOS/Trust',
+      label: 'SOS y Casos',
+      short: 'SOS',
       icon: ShieldWarning,
       badge: openSosCount > 0 ? openSosCount : undefined,
     },
-    { id: 'commercial', label: 'Comercial y SHA-256', short: 'SaaS/GTFS', icon: Scales },
+    { id: 'commercial', label: 'CFDI, Pagos y Bitácora', short: 'Fiscal', icon: Scales },
   ];
 
   return (
@@ -1086,518 +1099,878 @@ export function App() {
         />
       </div>
 
-      {/* CAPA FLOTANTE DE VIDRIO ÓPTICO (FLEX SHELL SIN COLISIÓN VERTICAL) */}
+      {/* CAPA FLOTANTE DE VIDRIO ÓPTICO TRANSLÚCIDO (BARRA ÚNICA + RIEL ICONOGRÁFICO + BENTO GLASS) */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col gap-2.5 p-3">
-      {/* CÁPSULA SUPERIOR EJECUTIVA FLOTANTE DE VIDRIO ÓPTICO */}
-      <header className="pointer-events-none z-30 flex shrink-0 flex-col gap-2">
-        <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2.5 rounded-[22px] px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <div
-                className="flex h-9 w-9 items-center justify-center rounded-xl font-bold text-white shadow-sm"
-                style={{ backgroundColor: 'var(--accent-eden)' }}
-              >
-                EM
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-extrabold tracking-tight">EDEN MOVILIDAD</span>
-                  <span
-                    className="eden-badge"
-                    style={{
-                      backgroundColor: 'var(--accent-eden-tint)',
-                      color: 'var(--accent-eden-ink)',
-                    }}
-                  >
-                    Edomex · {all125Names.length || 125} Municipios
-                  </span>
+        {/* BARRA SUPERIOR ÚNICA ULTRA-LIMPIA (CERO ENCABEZADOS DUPLICADOS) */}
+        <header className="pointer-events-none z-30 flex shrink-0 flex-col gap-2">
+          <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[20px] px-3.5 py-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-extrabold text-white"
+                  style={{
+                    background: 'linear-gradient(135deg, #14b89a 0%, #0284c7 100%)',
+                    boxShadow: '0 0 16px rgba(20, 184, 154, 0.45)',
+                  }}
+                >
+                  EM
                 </div>
-                <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                  {policy?.domainBadgeLabel ?? 'Plataforma Estatal y ERP de Transporte'}
-                </div>
+                <span className="text-sm font-extrabold tracking-tight">EDEN MOVILIDAD</span>
+                <span
+                  className="eden-badge hidden sm:inline-flex"
+                  style={{
+                    backgroundColor: 'var(--accent-eden-tint)',
+                    color: 'var(--accent-eden-ink)',
+                  }}
+                >
+                  {all125Names.length || 125} Municipios
+                </span>
+              </div>
+
+              <div className="hidden items-center gap-1.5 lg:flex">
+                <select
+                  aria-label="Macro-región"
+                  className="eden-input text-xs"
+                  value={regionFilter}
+                  onChange={(e) => handleFocusRegion(e.target.value)}
+                >
+                  <option value="ALL">6 Regiones Edomex</option>
+                  {regions.map((r) => (
+                    <option key={r.id} value={r.regionCode}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Municipio"
+                  className="eden-input text-xs"
+                  value={municipalitySearch}
+                  onChange={(e) => {
+                    setMunicipalitySearch(e.target.value);
+                    if (e.target.value) handleFocusMunicipality(e.target.value);
+                  }}
+                >
+                  <option value="">Municipio ({municipalities.length})...</option>
+                  {municipalities.map((m) => (
+                    <option key={m.id} value={m.slug}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            {/* Enfoque territorial por Macro-Región y Municipio */}
-            <div className="hidden items-center gap-1.5 xl:flex">
-              <select
-                aria-label="Filtrar macro-región del Estado de México"
-                className="eden-input text-xs"
-                value={regionFilter}
-                onChange={(e) => handleFocusRegion(e.target.value)}
-              >
-                <option value="ALL">Todo Edomex (6 Macro-Regiones)</option>
-                {regions.map((r) => (
-                  <option key={r.id} value={r.regionCode}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Volar a municipio del Estado de México"
-                className="eden-input text-xs"
-                value={municipalitySearch}
-                onChange={(e) => {
-                  setMunicipalitySearch(e.target.value);
-                  if (e.target.value) handleFocusMunicipality(e.target.value);
-                }}
-              >
-                <option value="">Enfocar municipio ({municipalities.length} geocodificados)...</option>
-                {municipalities.map((m) => (
-                  <option key={m.id} value={m.slug}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Estado en tiempo real, cambio de rol RBAC/RLS y accesos a apps */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="eden-card flex items-center gap-2 rounded-full px-3 py-1.5 text-xs"
-              title="Motor de telemetría no bloqueante y ahorro móvil por protocolo compacto"
-            >
-              <span
-                className="inline-block h-2 w-2 rounded-full"
-                style={{
-                  backgroundColor: wsConnected ? 'var(--status-ok)' : 'var(--status-warning)',
-                }}
-              />
-              <span className="font-mono-num">
-                {wsConnected ? 'En línea' : 'Reconectando'} · {liveVehicles.length} uds
-              </span>
-              {metrics && (
-                <span className="hidden font-mono-num md:inline" style={{ color: 'var(--ink-secondary)' }}>
-                  · {metrics.ingestedPointsTotal.toLocaleString()} pts ·{' '}
-                  {(metrics.compactBytesSavedTotal / 1024).toFixed(1)} KB ahorrados
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="eden-card flex items-center gap-2 rounded-full px-3 py-1.5 text-xs">
+                <span className={wsConnected ? 'status-dot status-dot-ok' : 'status-dot status-dot-warn'} />
+                <span className="font-mono-num font-semibold">
+                  {liveVehicles.length} uds
                 </span>
-              )}
-            </div>
-
-            {/* Selector de Rol humanizado para auditar separación estricta Concesionario vs. Municipio */}
-            <div className="flex items-center gap-1">
-              <UserSwitch size={16} style={{ color: 'var(--accent-eden)' }} />
-              <select
-                aria-label="Cambiar sesión activa para verificar aislamiento multi-empresa y municipal"
-                className="eden-input text-xs font-medium"
-                value={user?.username ?? ''}
-                disabled={authLoading}
-                onChange={(e) => {
-                  const nextUser = e.target.value;
-                  const prof = demoProfiles.find((p) => p.username === nextUser);
-                  void performLogin(nextUser, prof?.passwordHint ?? 'EdenEdomex2026!');
-                }}
-              >
-                {demoProfiles.map((p) => (
-                  <option key={p.username} value={p.username}>
-                    {humanizeUserRole(p.role)} · {p.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="eden-btn-secondary px-2.5 py-1 text-xs"
-                title="Autenticación manual con usuario y contraseña"
-                aria-label="Abrir formulario de autenticación manual"
-                onClick={() => setShowManualLogin((s) => !s)}
-              >
-                <SignIn size={15} />
-              </button>
-              <button
-                type="button"
-                className="eden-btn-secondary flex items-center gap-1 px-2.5 py-1 text-xs"
-                title="Configurar o verificar autenticación multifactor (MFA TOTP)"
-                onClick={() => {
-                  setPendingMfaChallenge(null);
-                  setMfaDialogOpen(true);
-                }}
-                style={
-                  mfaStatus?.mfaEnabled
-                    ? {
-                        borderColor: 'var(--accent-eden)',
-                        color: 'var(--accent-eden-ink)',
-                      }
-                    : undefined
-                }
-              >
-                <ShieldCheck size={15} weight={mfaStatus?.mfaEnabled ? 'fill' : 'regular'} />
-                <span className="hidden sm:inline">
-                  {mfaStatus?.mfaEnabled ? 'MFA Activo' : 'MFA'}
-                </span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="eden-btn-secondary flex items-center gap-1 text-xs"
-              onClick={() => setShowFleetTable((v) => !v)}
-              title="Tabla accesible sincronizada con el mapa (Atajo Alt+T)"
-            >
-              <Table size={15} />
-              <span className="hidden sm:inline">Alt+T</span>
-            </button>
-
-            <button
-              type="button"
-              className="eden-btn-secondary px-2.5 py-1 text-xs"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              aria-label="Alternar tema visual claro u oscuro"
-            >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-
-            <a
-              href="http://localhost:5174"
-              target="_blank"
-              rel="noreferrer"
-              className="eden-btn-secondary hidden items-center gap-1 text-xs no-underline lg:flex"
-            >
-              <NavigationArrow size={14} />
-              App Conductor
-            </a>
-            <a
-              href="http://localhost:5175"
-              target="_blank"
-              rel="noreferrer"
-              className="eden-btn-primary hidden items-center gap-1 text-xs no-underline lg:flex"
-            >
-              <MapTrifold size={14} />
-              App Ciudadana
-            </a>
-          </div>
-        </div>
-
-        {/* Formulario flotante de Login Manual */}
-        {showManualLogin && (
-          <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2 text-xs">
-            <form
-              action="/api/v1/auth/login"
-              method="POST"
-              className="flex flex-wrap items-center gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void performLogin(manualUser, manualPass);
-              }}
-            >
-              <LockKey size={15} style={{ color: 'var(--accent-eden)' }} />
-              <span className="font-semibold">Inicio de sesión Ed25519:</span>
-              <label htmlFor="manual-login-user" className="font-medium">
-                Usuario
-              </label>
-              <input
-                id="manual-login-user"
-                name="username"
-                type="text"
-                autoComplete="username"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="eden-input text-xs"
-                value={manualUser}
-                onChange={(e) => setManualUser(e.target.value)}
-                required
-              />
-              <label htmlFor="manual-login-pass" className="font-medium">
-                Contraseña
-              </label>
-              <input
-                id="manual-login-pass"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                className="eden-input text-xs"
-                value={manualPass}
-                onChange={(e) => setManualPass(e.target.value)}
-                required
-              />
-              <button type="submit" className="eden-btn-primary text-xs" disabled={authLoading}>
-                Autenticar
-              </button>
-            </form>
-            <button
-              type="button"
-              className="eden-btn-secondary px-2.5 py-1 text-xs"
-              onClick={() => setShowManualLogin(false)}
-            >
-              Cerrar
-            </button>
-          </div>
-        )}
-
-        {/* Avisos flotantes de estado o error */}
-        {(errorBanner || statusNotice) && (
-          <div
-            className="eden-panel pointer-events-auto flex items-center justify-between rounded-2xl px-4 py-2 text-xs font-semibold"
-            style={{
-              borderColor: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
-              color: errorBanner ? 'var(--status-critical-ink)' : 'var(--accent-eden-ink)',
-            }}
-          >
-            <span>{errorBanner ?? statusNotice}</span>
-            <button
-              type="button"
-              className="ml-4 cursor-pointer border-0 bg-transparent p-0.5"
-              style={{ color: 'inherit' }}
-              onClick={() => {
-                setErrorBanner(null);
-                setStatusNotice(null);
-              }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </header>
-
-      <div className="pointer-events-none relative flex min-h-0 flex-1 gap-2.5">
-      {/* RIEL FLOTANTE IZQUIERDO DE MÓDULOS */}
-      <nav
-        aria-label="Módulos de la consola"
-        className="eden-panel pointer-events-auto z-20 flex h-full w-15 shrink-0 flex-col items-center gap-1.5 rounded-[24px] py-3 md:w-50 md:items-stretch md:px-2.5"
-      >
-        {navItems
-          .filter((item) => (policy ? policy.allowedModules.includes(item.id) : true))
-          .map((item) => {
-            const Icon = item.icon;
-            const isActive = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (isActive) {
-                    setDrawerOpen((o) => !o);
-                  } else {
-                    setActiveModule(item.id);
-                    setDrawerOpen(true);
-                  }
-                }}
-                className="relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-xs font-semibold transition-colors"
-                style={{
-                  backgroundColor: isActive ? 'var(--accent-eden-tint)' : 'transparent',
-                  color: isActive ? 'var(--accent-eden-ink)' : 'var(--ink-secondary)',
-                  border: isActive
-                    ? '1px solid var(--accent-eden)'
-                    : '1px solid transparent',
-                }}
-              >
-                <Icon size={18} weight={isActive ? 'fill' : 'regular'} />
-                <span className="hidden truncate md:inline">{item.label}</span>
-                {item.badge !== undefined && (
-                  <span
-                    className="ml-auto rounded-full px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-white"
-                    style={{ backgroundColor: 'var(--status-critical)' }}
-                  >
-                    {item.badge}
+                {metrics && (
+                  <span className="hidden font-mono-num xl:inline" style={{ color: 'var(--ink-secondary)' }}>
+                    · {(metrics.compactBytesSavedTotal / 1024).toFixed(1)} KB
                   </span>
                 )}
-              </button>
-            );
-          })}
+              </div>
 
-        <button
-          type="button"
-          onClick={() => setDrawerOpen((o) => !o)}
-          className="eden-btn-secondary mt-1 flex items-center justify-center gap-1.5 py-1.5 text-xs"
-          title={drawerOpen ? 'Contraer panel operativo para despejar mapa 3D' : 'Mostrar panel operativo'}
-        >
-          {drawerOpen ? <CaretLeft size={14} /> : <CaretRight size={14} />}
-          <span className="hidden md:inline">{drawerOpen ? 'Despejar Mapa' : 'Abrir Panel'}</span>
-        </button>
-
-        {/* Indicador explícito de frontera de privacidad LFPDPPP / LGPDPPSO */}
-        {policy && (
-          <div
-            className="mt-auto hidden rounded-2xl p-2.5 text-[11px] leading-snug md:block"
-            style={{
-              backgroundColor: 'var(--surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--ink-secondary)',
-            }}
-          >
-            <div className="mb-1 flex items-center gap-1 font-semibold" style={{ color: 'var(--ink-primary)' }}>
-              <ShieldCheck size={14} style={{ color: 'var(--accent-eden)' }} />
-              Frontera de Datos
-            </div>
-            {policy.privacyNotice}
-          </div>
-        )}
-      </nav>
-
-      {/* PANEL OPERATIVO CONTEXTUAL FLOTANTE COLAPSABLE */}
-      {drawerOpen && (
-        <aside className="eden-panel pointer-events-auto z-20 flex h-full w-[calc(100vw-5.75rem)] max-w-[420px] shrink-0 flex-col overflow-y-auto rounded-[26px] p-4">
-          {/* MÓDULO 1: MONITOREO EN VIVO */}
-          {activeModule === 'monitoring' && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="m-0 text-sm font-bold">Monitoreo Operativo en Vivo</h2>
-                  <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Frescura GPS verificada al segundo · Unidades en SOS ocultas al público
-                  </p>
-                </div>
+              <div className="flex items-center gap-1">
+                <UserSwitch size={15} style={{ color: 'var(--accent-eden-ink)' }} />
+                <select
+                  aria-label="Perfil activo"
+                  className="eden-input max-w-[230px] text-xs font-semibold"
+                  value={user?.username ?? ''}
+                  disabled={authLoading}
+                  onChange={(e) => {
+                    const nextUser = e.target.value;
+                    const prof = demoProfiles.find((p) => p.username === nextUser);
+                    void performLogin(nextUser, prof?.passwordHint ?? 'EdenEdomex2026!');
+                  }}
+                >
+                  {demoProfiles.map((p) => (
+                    <option key={p.username} value={p.username}>
+                      {humanizeUserRole(p.role)}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
-                  className="eden-btn-secondary px-2 py-1 text-xs"
-                  onClick={() => token && user && loadScopedPlatformData(token, user)}
-                  title="Sincronizar estado"
+                  className="eden-btn-secondary px-2.5 py-1 text-xs"
+                  title="Acceso manual"
+                  aria-label="Acceso manual"
+                  onClick={() => setShowManualLogin((s) => !s)}
                 >
-                  <ArrowsClockwise size={15} />
+                  <SignIn size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="eden-btn-secondary flex items-center gap-1 px-2.5 py-1 text-xs"
+                  title="Segundo factor MFA TOTP"
+                  onClick={() => {
+                    setPendingMfaChallenge(null);
+                    setMfaDialogOpen(true);
+                  }}
+                  style={
+                    mfaStatus?.mfaEnabled
+                      ? {
+                          borderColor: 'var(--accent-eden)',
+                          color: 'var(--accent-eden-ink)',
+                        }
+                      : undefined
+                  }
+                >
+                  <ShieldCheck size={15} weight={mfaStatus?.mfaEnabled ? 'fill' : 'regular'} />
+                  <span className="hidden sm:inline">MFA</span>
                 </button>
               </div>
 
-              {/* Resumen numérico Hero Outfit */}
-              <div className="grid grid-cols-3 gap-2">
-                <div className="eden-card p-3">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Flota Activa
-                  </div>
-                  <div className="font-display-hero mt-1 text-[34px]">{filteredLiveVehicles.length}</div>
-                </div>
-                <div className="eden-card p-3">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    En Corredor
-                  </div>
-                  <div className="font-display-hero mt-1 text-[34px]" style={{ color: 'var(--accent-eden-ink)' }}>
-                    {filteredLiveVehicles.length > 0
-                      ? Math.round(
-                          (filteredLiveVehicles.filter((v) => !v.isOffRoute).length /
-                            filteredLiveVehicles.length) *
-                            100,
-                        )
-                      : 100}
-                    <span className="text-base">%</span>
-                  </div>
-                </div>
-                <div className="eden-card p-3">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Líneas OSRM
-                  </div>
-                  <div className="font-display-hero mt-1 text-[34px]">{routes.length}</div>
-                </div>
-              </div>
+              <button
+                type="button"
+                className="eden-btn-secondary flex items-center gap-1 px-2.5 py-1 text-xs"
+                onClick={() => setShowFleetTable((v) => !v)}
+                title="Tabla sincronizada (Alt+T)"
+              >
+                <Table size={15} />
+                <span className="hidden sm:inline">Alt+T</span>
+              </button>
 
-              {selectedRouteId && (
-                <div className="eden-card flex items-center justify-between px-2.5 py-1.5 text-xs">
-                  <span>
-                    Filtro de línea: <strong>{selectedRoute?.code}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary px-2 py-0.5 text-[11px]"
-                    onClick={() => setSelectedRouteId(null)}
-                  >
-                    Mostrar todas
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                className="eden-btn-secondary px-2.5 py-1 text-xs"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                aria-label="Alternar tema"
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
 
-              {replayLabel && (
-                <div
-                  className="eden-card flex items-center justify-between px-2.5 py-2 text-xs"
-                  style={{ borderColor: 'var(--status-warning)' }}
-                >
-                  <span className="truncate">{replayLabel}</span>
+              <a
+                href="http://localhost:5174"
+                target="_blank"
+                rel="noreferrer"
+                className="eden-btn-secondary hidden items-center gap-1 text-xs no-underline xl:flex"
+              >
+                <NavigationArrow size={13} />
+                Cabina
+              </a>
+              <a
+                href="http://localhost:5175"
+                target="_blank"
+                rel="noreferrer"
+                className="eden-btn-primary hidden items-center gap-1 text-xs no-underline xl:flex"
+              >
+                <MapTrifold size={13} />
+                Ciudadana
+              </a>
+            </div>
+          </div>
+
+          {showManualLogin && (
+            <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
+              <form
+                action="/api/v1/auth/login"
+                method="POST"
+                className="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void performLogin(manualUser, manualPass);
+                }}
+              >
+                <LockKey size={15} style={{ color: 'var(--accent-eden-ink)' }} />
+                <input
+                  id="manual-login-user"
+                  name="username"
+                  type="text"
+                  aria-label="Usuario"
+                  placeholder="Usuario"
+                  autoComplete="username"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="eden-input text-xs"
+                  value={manualUser}
+                  onChange={(e) => setManualUser(e.target.value)}
+                  required
+                />
+                <input
+                  id="manual-login-pass"
+                  name="password"
+                  type="password"
+                  aria-label="Contraseña"
+                  placeholder="Contraseña"
+                  autoComplete="current-password"
+                  className="eden-input text-xs"
+                  value={manualPass}
+                  onChange={(e) => setManualPass(e.target.value)}
+                  required
+                />
+                <button type="submit" className="eden-btn-primary text-xs" disabled={authLoading}>
+                  Entrar
+                </button>
+              </form>
+              <button
+                type="button"
+                className="eden-btn-secondary px-2.5 py-1 text-xs"
+                onClick={() => setShowManualLogin(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {(errorBanner || statusNotice) && (
+            <div
+              className="eden-panel pointer-events-auto flex items-center justify-between rounded-2xl px-3.5 py-2 text-xs font-semibold"
+              style={{
+                borderColor: errorBanner ? 'var(--status-critical)' : 'var(--glass-border-active)',
+                color: errorBanner ? 'var(--status-critical-ink)' : 'var(--accent-eden-ink)',
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <span className={errorBanner ? 'status-dot status-dot-critical' : 'status-dot status-dot-ok'} />
+                {errorBanner ?? statusNotice}
+              </span>
+              <button
+                type="button"
+                className="ml-3 cursor-pointer border-0 bg-transparent p-0.5"
+                style={{ color: 'inherit' }}
+                onClick={() => {
+                  setErrorBanner(null);
+                  setStatusNotice(null);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+        </header>
+
+        <div className="pointer-events-none relative flex min-h-0 flex-1 items-start gap-2.5">
+          {/* RIEL LATERAL IZQUIERDO 100% ICONOGRÁFICO DE VIDRIO (60PX, SOLO ICONOS + TOOLTIPS) */}
+          <nav
+            aria-label="Módulos"
+            className="eden-panel pointer-events-auto z-20 flex w-[60px] shrink-0 flex-col items-center gap-1.5 rounded-[22px] py-2.5"
+          >
+            {navItems
+              .filter((item) => (policy ? policy.allowedModules.includes(item.id) : true))
+              .map((item) => {
+                const Icon = item.icon;
+                const isActive = activeModule === item.id;
+                return (
                   <button
+                    key={item.id}
                     type="button"
-                    className="eden-btn-secondary ml-2 px-2 py-0.5 text-[11px]"
+                    aria-label={item.label}
+                    data-active={isActive ? 'true' : 'false'}
                     onClick={() => {
-                      setReplayCoords([]);
-                      setReplayLabel(null);
+                      if (isActive) {
+                        setDrawerOpen((o) => !o);
+                      } else {
+                        setActiveModule(item.id);
+                        setDrawerOpen(true);
+                      }
                     }}
+                    className="glass-rail-item"
                   >
-                    Limpiar
+                    <Icon size={20} weight={isActive ? 'fill' : 'regular'} />
+                    {item.badge !== undefined && (
+                      <span
+                        className="absolute -top-1 -right-1 rounded-full px-1.5 py-0.2 font-mono-num text-[10px] font-bold text-white"
+                        style={{ backgroundColor: 'var(--status-critical)' }}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    <span role="tooltip" className="glass-rail-tooltip">
+                      {item.label}
+                    </span>
                   </button>
-                </div>
-              )}
+                );
+              })}
 
-              {/* Inspector detallado de unidad seleccionada */}
-              {selectedVehicle && (
-                <div
-                  className="eden-card flex flex-col gap-2 p-3"
-                  style={{ borderColor: 'var(--accent-eden)' }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <VehicleStudioRender
-                        kind={resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)}
-                        accentHex={`#${selectedVehicle.routeColorHex}`}
-                        size="md"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="rounded px-1.5 py-0.5 font-mono-num text-xs font-bold text-white"
-                            style={{ backgroundColor: `#${selectedVehicle.routeColorHex}` }}
-                          >
-                            {selectedVehicle.routeCode}
-                          </span>
-                          <span className="font-mono-num text-sm font-bold">
-                            {selectedVehicle.economicNumber}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                          {FLEET_VISUAL_KIND_LABELS[resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)]} · {selectedVehicle.headsign}
-                        </div>
-                      </div>
+            <div className="my-0.5 h-px w-7" style={{ backgroundColor: 'var(--border-subtle)' }} />
+
+            <button
+              type="button"
+              aria-label={drawerOpen ? 'Ocultar panel' : 'Mostrar panel'}
+              onClick={() => setDrawerOpen((o) => !o)}
+              className="glass-rail-item"
+            >
+              {drawerOpen ? <CaretLeft size={18} /> : <CaretRight size={18} />}
+              <span role="tooltip" className="glass-rail-tooltip">
+                {drawerOpen ? 'Despejar mapa' : 'Abrir panel'}
+              </span>
+            </button>
+
+            {policy && (
+              <button
+                type="button"
+                aria-label={`Frontera de datos: ${policy.domainBadgeLabel}`}
+                onClick={() => setStatusNotice(policy.privacyNotice)}
+                className="glass-rail-item"
+              >
+                <ShieldCheck size={18} style={{ color: 'var(--accent-eden-ink)' }} />
+                <span role="tooltip" className="glass-rail-tooltip">
+                  {policy.domainBadgeLabel}
+                </span>
+              </button>
+            )}
+          </nav>
+
+          {/* TARJETA BENTO DE CRISTAL TRANSLÚCIDO (COMPACTA, CON PESTAÑAS Y -60% TEXTO) */}
+          {drawerOpen && (
+            <aside className="eden-panel pointer-events-auto z-20 flex max-h-full w-[calc(100vw-5.5rem)] max-w-[390px] shrink-0 flex-col overflow-y-auto rounded-[24px] p-3.5">
+              {/* MÓDULO 1: MONITOREO EN VIVO */}
+              {activeModule === 'monitoring' && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="status-dot status-dot-ok" />
+                      <h2 className="m-0 text-sm font-extrabold">Flota en Vivo</h2>
                     </div>
                     <button
                       type="button"
-                      className="eden-btn-secondary px-1.5 py-0.5 text-xs"
-                      onClick={() => setSelectedVehicleId(null)}
+                      className="eden-btn-secondary px-2 py-1 text-xs"
+                      onClick={() => token && user && loadScopedPlatformData(token, user)}
+                      title="Actualizar"
+                      aria-label="Actualizar flota"
                     >
-                      <X size={13} />
+                      <ArrowsClockwise size={14} />
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 text-xs">
-                    <div className="rounded-xl bg-black/10 p-2">
-                      <span style={{ color: 'var(--ink-secondary)' }}>Velocidad:</span>{' '}
-                      <strong className="font-mono-num">{selectedVehicle.speedKmh.toFixed(1)} km/h</strong>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="eden-card p-2.5">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                        Activas
+                      </div>
+                      <div className="font-display-hero mt-0.5 text-[28px]">{filteredLiveVehicles.length}</div>
                     </div>
-                    <div className="rounded-xl bg-black/10 p-2">
-                      <span style={{ color: 'var(--ink-secondary)' }}>Último GPS:</span>{' '}
-                      <strong className="font-mono-num">{formatAgeSeconds(selectedVehicle.recordedAt)}</strong>
+                    <div className="eden-card p-2.5">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                        Corredor
+                      </div>
+                      <div className="font-display-hero mt-0.5 text-[28px]" style={{ color: 'var(--accent-eden-ink)' }}>
+                        {filteredLiveVehicles.length > 0
+                          ? Math.round(
+                              (filteredLiveVehicles.filter((v) => !v.isOffRoute).length /
+                                filteredLiveVehicles.length) *
+                                100,
+                            )
+                          : 100}
+                        <span className="text-sm">%</span>
+                      </div>
                     </div>
-                    <div className="rounded-xl bg-black/10 p-2">
-                      <span style={{ color: 'var(--ink-secondary)' }}>Desvío vial:</span>{' '}
-                      <strong
-                        className="font-mono-num"
-                        style={{
-                          color: selectedVehicle.isOffRoute
-                            ? 'var(--status-critical-ink)'
-                            : 'var(--accent-eden-ink)',
-                        }}
-                      >
-                        {Math.round(selectedVehicle.offRouteDistanceM)} m
-                      </strong>
-                    </div>
-                    <div className="rounded-xl bg-black/10 p-2">
-                      <span style={{ color: 'var(--ink-secondary)' }}>Origen GPS:</span>{' '}
-                      <strong className="text-[11px]">
-                        {humanizeTelemetrySource(selectedVehicle.sourceMode)}
-                      </strong>
+                    <div className="eden-card p-2.5">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                        Líneas
+                      </div>
+                      <div className="font-display-hero mt-0.5 text-[28px]">{routes.length}</div>
                     </div>
                   </div>
 
-                  {/* Próximas paradas con ETA */}
-                  {selectedVehicle.upcomingStops.length > 0 && (
-                    <div className="mt-1">
-                      <div className="mb-1 text-[11px] font-semibold" style={{ color: 'var(--ink-secondary)' }}>
-                        Próximas estaciones (ETA dinámico EWMA):
+                  <input
+                    type="search"
+                    aria-label="Filtrar unidad o línea"
+                    placeholder="Buscar económico o línea..."
+                    className="eden-input text-xs"
+                    value={fleetSearch}
+                    onChange={(e) => setFleetSearch(e.target.value)}
+                  />
+
+                  {selectedRouteId && (
+                    <div className="eden-card flex items-center justify-between px-2.5 py-1.5 text-xs">
+                      <span>
+                        Línea <strong>{selectedRoute?.code}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="eden-btn-secondary min-h-[28px] px-2 py-0.5 text-[11px]"
+                        onClick={() => setSelectedRouteId(null)}
+                      >
+                        Todas
+                      </button>
+                    </div>
+                  )}
+
+                  {replayLabel && (
+                    <div
+                      className="eden-card flex items-center justify-between px-2.5 py-1.5 text-xs"
+                      style={{ borderColor: 'var(--status-warning)' }}
+                    >
+                      <span className="truncate">{replayLabel}</span>
+                      <button
+                        type="button"
+                        className="eden-btn-secondary min-h-[28px] ml-2 px-2 py-0.5 text-[11px]"
+                        onClick={() => {
+                          setReplayCoords([]);
+                          setReplayLabel(null);
+                        }}
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedVehicle && (
+                    <div
+                      className="eden-card flex flex-col gap-2 p-2.5"
+                      style={{ borderColor: 'var(--glass-border-active)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <VehicleStudioRender
+                            kind={resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)}
+                            accentHex={`#${selectedVehicle.routeColorHex}`}
+                            size="sm"
+                          />
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white"
+                                style={{ backgroundColor: `#${selectedVehicle.routeColorHex}` }}
+                              >
+                                {selectedVehicle.routeCode}
+                              </span>
+                              <span className="font-mono-num text-xs font-bold">
+                                {selectedVehicle.economicNumber}
+                              </span>
+                            </div>
+                            <div className="truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {selectedVehicle.headsign}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Cerrar detalle"
+                          className="eden-btn-secondary min-h-[30px] px-1.5 py-0.5 text-xs"
+                          onClick={() => setSelectedVehicleId(null)}
+                        >
+                          <X size={13} />
+                        </button>
                       </div>
-                      <div className="flex flex-col gap-1">
-                        {selectedVehicle.upcomingStops.slice(0, 3).map((st) => (
-                          <div
-                            key={st.stopId}
-                            className="flex items-center justify-between text-xs"
-                          >
-                            <span className="truncate">{st.stopName}</span>
-                            <span className="font-mono-num font-semibold">
-                              {Math.max(1, Math.round(st.etaSeconds / 60))} min ({st.remainingDistanceM}m)
+
+                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <div className="eden-card p-1.5 text-center">
+                          <div style={{ color: 'var(--ink-tertiary)' }}>Velocidad</div>
+                          <strong className="font-mono-num">{selectedVehicle.speedKmh.toFixed(0)} km/h</strong>
+                        </div>
+                        <div className="eden-card p-1.5 text-center">
+                          <div style={{ color: 'var(--ink-tertiary)' }}>Señal</div>
+                          <strong className="font-mono-num">{formatAgeSeconds(selectedVehicle.recordedAt)}</strong>
+                        </div>
+                        <div className="eden-card p-1.5 text-center">
+                          <div style={{ color: 'var(--ink-tertiary)' }}>Desvío</div>
+                          <strong className="font-mono-num">{Math.round(selectedVehicle.offRouteDistanceM)} m</strong>
+                        </div>
+                      </div>
+
+                      {selectedVehicle.upcomingStops.slice(0, 2).map((st) => (
+                        <div key={st.stopId} className="flex items-center justify-between text-[11.5px]">
+                          <span className="truncate">{st.stopName}</span>
+                          <span className="font-mono-num font-bold" style={{ color: 'var(--accent-eden-ink)' }}>
+                            {Math.max(1, Math.round(st.etaSeconds / 60))} min
+                          </span>
+                        </div>
+                      ))}
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          className="eden-btn-secondary flex items-center justify-center gap-1 text-xs"
+                          onClick={() => handleLoadReplay(selectedVehicle)}
+                        >
+                          <ClockCounterClockwise size={14} />
+                          Estela GPS
+                        </button>
+                        <button
+                          type="button"
+                          className="eden-btn-primary text-xs"
+                          onClick={() => {
+                            setFollowSelectedVehicle(true);
+                            setFocusTarget({
+                              id: `veh-${selectedVehicle.vehicleId}-${Date.now()}`,
+                              label: selectedVehicle.economicNumber,
+                              level: 'MUNICIPALITY',
+                              center: [selectedVehicle.snappedLongitude, selectedVehicle.snappedLatitude],
+                              zoom: 15.8,
+                            });
+                          }}
+                        >
+                          Seguir 3D
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex max-h-[48vh] flex-col gap-1.5 overflow-y-auto pr-0.5">
+                    {visibleFleetUnits.map((v) => {
+                      const isSel = v.vehicleId === selectedVehicleId;
+                      return (
+                        <button
+                          key={v.vehicleId}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVehicleId(v.vehicleId);
+                            setFocusTarget({
+                              id: `focus-${v.vehicleId}-${Date.now()}`,
+                              label: v.economicNumber,
+                              level: 'MUNICIPALITY',
+                              center: [v.snappedLongitude, v.snappedLatitude],
+                              zoom: 14.8,
+                            });
+                          }}
+                          className="eden-card flex cursor-pointer items-center justify-between gap-2 p-2 text-left transition-colors"
+                          style={{
+                            borderColor: isSel
+                              ? 'var(--glass-border-active)'
+                              : v.isOffRoute
+                                ? 'var(--status-critical)'
+                                : 'var(--border-subtle)',
+                          }}
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <VehicleStudioRender
+                              kind={resolveFleetVisualKind(v.vehicleType, v.mode)}
+                              accentHex={`#${v.routeColorHex}`}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="rounded px-1.5 py-0.5 font-mono-num text-[10.5px] font-bold text-white"
+                                  style={{ backgroundColor: `#${v.routeColorHex}` }}
+                                >
+                                  {v.routeCode}
+                                </span>
+                                <span className="font-mono-num text-xs font-bold">{v.economicNumber}</span>
+                              </div>
+                              <div className="truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                                {v.nextStopName ?? v.headsign}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            <div className="flex items-center justify-end gap-1.5 font-mono-num text-xs font-bold">
+                              <span
+                                className={
+                                  v.signalFreshness === 'LIVE'
+                                    ? 'status-dot status-dot-ok'
+                                    : v.signalFreshness === 'SIGNAL_DELAYED'
+                                      ? 'status-dot status-dot-warn'
+                                      : 'status-dot status-dot-critical'
+                                }
+                              />
+                              {v.speedKmh.toFixed(0)} km/h
+                            </div>
+                            <div className="font-mono-num text-[10.5px]" style={{ color: 'var(--ink-tertiary)' }}>
+                              {formatAgeSeconds(v.recordedAt)}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* MÓDULO 2: LÍNEAS OSRM Y TRAZADOR */}
+              {activeModule === 'routes' && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-sm font-extrabold">Líneas OSRM ({filteredRoutes.length})</h2>
+                    {policy?.canCreateRoutes && (
+                      <button
+                        type="button"
+                        className={routeBuilderActive ? 'eden-btn-danger text-xs' : 'eden-btn-primary flex items-center gap-1 text-xs'}
+                        onClick={() => {
+                          setRouteBuilderActive((a) => !a);
+                          setDraftStops([]);
+                        }}
+                      >
+                        <Plus size={14} />
+                        {routeBuilderActive ? 'Cerrar' : 'Trazar'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      className={selectedDirection === 0 ? 'eden-btn-primary text-xs' : 'eden-btn-secondary text-xs'}
+                      onClick={() => setSelectedDirection(0)}
+                    >
+                      Ida
+                    </button>
+                    <button
+                      type="button"
+                      className={selectedDirection === 1 ? 'eden-btn-primary text-xs' : 'eden-btn-secondary text-xs'}
+                      onClick={() => setSelectedDirection(1)}
+                    >
+                      Vuelta
+                    </button>
+                  </div>
+
+                  {routeBuilderActive && (
+                    <div
+                      className="eden-card flex flex-col gap-2 p-2.5"
+                      style={{ borderColor: 'var(--glass-border-active)' }}
+                    >
+                      <div className="text-xs font-bold" style={{ color: 'var(--accent-eden-ink)' }}>
+                        Toque el mapa · {draftStops.length} paradas
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          className="eden-input text-xs"
+                          placeholder="Código"
+                          value={newRouteCode}
+                          onChange={(e) => setNewRouteCode(e.target.value)}
+                        />
+                        <input
+                          className="eden-input text-xs"
+                          placeholder="Color Hex"
+                          value={newRouteColor}
+                          onChange={(e) => setNewRouteColor(e.target.value)}
+                        />
+                        <input
+                          className="eden-input col-span-2 text-xs"
+                          placeholder="Nombre de línea"
+                          value={newRouteShort}
+                          onChange={(e) => setNewRouteShort(e.target.value)}
+                        />
+                        <input
+                          className="eden-input text-xs"
+                          placeholder="Origen"
+                          value={newRouteOrigin}
+                          onChange={(e) => setNewRouteOrigin(e.target.value)}
+                        />
+                        <input
+                          className="eden-input text-xs"
+                          placeholder="Destino"
+                          value={newRouteDest}
+                          onChange={(e) => setNewRouteDest(e.target.value)}
+                        />
+                        <select
+                          className="eden-input text-xs"
+                          value={newRouteMode}
+                          onChange={(e) => setNewRouteMode(e.target.value as TransitMode)}
+                        >
+                          <option value="CORREDOR_METROPOLITANO">Camión Corredor</option>
+                          <option value="BRT_MEXIBUS">Mexibús BRT</option>
+                          <option value="AUTOBUS_CONCESIONADO">Camión</option>
+                          <option value="MICROBUS_CONCESIONADO">Microbús</option>
+                          <option value="COMBI_ALIMENTADORA">Combi</option>
+                          <option value="RUTA_INTERMUNICIPAL">Intermunicipal</option>
+                        </select>
+                        <input
+                          type="number"
+                          className="eden-input text-xs"
+                          placeholder="Tarifa MXN"
+                          value={newRouteFare}
+                          onChange={(e) => setNewRouteFare(Number(e.target.value))}
+                        />
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          className="eden-btn-primary flex-1 text-xs"
+                          onClick={handlePublishNewRoute}
+                        >
+                          Publicar OSRM
+                        </button>
+                        <button
+                          type="button"
+                          className="eden-btn-secondary text-xs"
+                          onClick={() => setDraftStops([])}
+                        >
+                          Limpiar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <input
+                    type="search"
+                    className="eden-input text-xs"
+                    placeholder="Buscar línea o terminal..."
+                    value={routeSearch}
+                    onChange={(e) => setRouteSearch(e.target.value)}
+                  />
+
+                  <div className="flex max-h-[54vh] flex-col gap-1.5 overflow-y-auto pr-0.5">
+                    {filteredRoutes.map((r) => {
+                      const isSel = r.id === selectedRouteId;
+                      const variant =
+                        r.variants.find((v) => v.directionId === selectedDirection) ?? r.variants[0]!;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedRouteId(isSel ? null : r.id);
+                            const mid =
+                              variant.coordinates[Math.floor(variant.coordinates.length / 2)] ??
+                              [-99.65, 19.29];
+                            setFocusTarget({
+                              id: `route-${r.id}-${Date.now()}`,
+                              label: r.shortName,
+                              level: 'MUNICIPALITY',
+                              center: [mid[0], mid[1]],
+                              zoom: 12.2,
+                            });
+                          }}
+                          className="eden-card flex cursor-pointer items-center justify-between gap-2 p-2.5 text-left"
+                          style={{
+                            borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white"
+                                style={{ backgroundColor: `#${r.colorHex}` }}
+                              >
+                                {r.code}
+                              </span>
+                              <span className="truncate text-xs font-bold">{r.shortName}</span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {variant.stops.length} paradas · {(variant.totalLengthM / 1000).toFixed(1)} km
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono-num text-xs font-bold">
+                            ${r.fareMxn.toFixed(2)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* MÓDULO 3: FLOTA ERP CON PESTAÑAS BENTO */}
+              {activeModule === 'erp' && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-sm font-extrabold">Flota ERP</h2>
+                    {erpBi && (
+                      <button
+                        type="button"
+                        className="eden-btn-secondary flex items-center gap-1 min-h-[30px] px-2.5 py-1 text-xs"
+                        onClick={handleExportErpCsv}
+                      >
+                        <DownloadSimple size={13} />
+                        CSV
+                      </button>
+                    )}
+                  </div>
+
+                  {erpBi && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div className="eden-card p-2">
+                        <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Unidades</div>
+                        <div className="font-display-hero text-[24px]">{erpBi.totalUnits}</div>
+                      </div>
+                      <div className="eden-card p-2">
+                        <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Disponibles</div>
+                        <div className="font-display-hero text-[24px]">{erpBi.fleetAvailabilityPct}%</div>
+                      </div>
+                      <div className="eden-card p-2">
+                        <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Corredor</div>
+                        <div className="font-display-hero text-[24px]" style={{ color: 'var(--accent-eden-ink)' }}>
+                          {erpBi.corridorAdherencePct}%
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div role="tablist" aria-label="Secciones ERP" className="glass-tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={erpTab === 'units'}
+                      onClick={() => setErpTab('units')}
+                      className="glass-tab"
+                    >
+                      Padrón ({vehicles.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={erpTab === 'docs'}
+                      onClick={() => setErpTab('docs')}
+                      className="glass-tab"
+                    >
+                      Pólizas ({complianceDocs.length})
+                    </button>
+                    {(user?.role === 'ConcessionaireAdmin' || user?.role === 'FleetSupervisor') && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={erpTab === 'workshop'}
+                        onClick={() => setErpTab('workshop')}
+                        className="glass-tab"
+                      >
+                        Taller ({maintenanceOrders.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {erpTab === 'units' && (
+                    <div className="flex flex-col gap-2">
+                      {(user?.role === 'ConcessionaireAdmin' || user?.role === 'StateAuthority') && (
+                        <div className="eden-card flex flex-col gap-1.5 p-2.5">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              className="eden-input text-xs"
+                              placeholder="Económico"
+                              value={newVehEcon}
+                              onChange={(e) => setNewVehEcon(e.target.value)}
+                            />
+                            <input
+                              className="eden-input text-xs"
+                              placeholder="Placa"
+                              value={newVehPlate}
+                              onChange={(e) => setNewVehPlate(e.target.value)}
+                            />
+                            <select
+                              className="eden-input text-xs"
+                              value={newVehType}
+                              onChange={(e) => setNewVehType(e.target.value as VehicleType)}
+                            >
+                              <option value="BUS_STANDARD">Camión Urbano</option>
+                              <option value="BUS_ELECTRIC">Camión Eléctrico</option>
+                              <option value="MICROBUS">Microbús</option>
+                              <option value="COMBI_CONCESIONADA">Combi</option>
+                              <option value="BRT_ARTICULATED">Mexibús BRT</option>
+                              <option value="TROLEBUS_12M">Trolebús</option>
+                            </select>
+                            <input
+                              type="number"
+                              className="eden-input text-xs"
+                              placeholder="Plazas"
+                              value={newVehCap}
+                              onChange={(e) => setNewVehCap(Number(e.target.value))}
+                            />
+                          </div>
+                          <button type="button" className="eden-btn-primary text-xs" onClick={handleRegisterVehicle}>
+                            Registrar Unidad
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex max-h-[42vh] flex-col gap-1.5 overflow-y-auto">
+                        {operators.map((op) => (
+                          <div key={op.id} className="eden-card flex items-center justify-between p-2 text-xs">
+                            <div>
+                              <div className="font-semibold">{op.fullName}</div>
+                              <div className="font-mono-num text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                                {op.badgeCode}
+                              </div>
+                            </div>
+                            <span className="eden-badge" style={{ backgroundColor: 'var(--accent-eden-tint)', color: 'var(--accent-eden-ink)' }}>
+                              {humanizeOperatorStatus(op.status)}
                             </span>
                           </div>
                         ))}
@@ -1605,1257 +1978,748 @@ export function App() {
                     </div>
                   )}
 
-                  <div className="mt-1 flex gap-2">
-                    <button
-                      type="button"
-                      className="eden-btn-secondary flex flex-1 items-center justify-center gap-1.5 text-xs"
-                      onClick={() => handleLoadReplay(selectedVehicle)}
-                    >
-                      <ClockCounterClockwise size={15} />
-                      Replay Forense GPS
-                    </button>
-                    <button
-                      type="button"
-                      className="eden-btn-secondary px-2.5 text-xs"
-                      onClick={() =>
-                        setFocusTarget({
-                          id: `veh-${selectedVehicle.vehicleId}-${Date.now()}`,
-                          label: selectedVehicle.economicNumber,
-                          level: 'MUNICIPALITY',
-                          center: [selectedVehicle.snappedLongitude, selectedVehicle.snappedLatitude],
-                          zoom: 14.2,
-                        })
-                      }
-                    >
-                      Centrar
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Lista de unidades con indicador explícito de frescura */}
-              <div className="flex flex-col gap-1.5">
-                {filteredLiveVehicles.map((v) => {
-                  const isSel = v.vehicleId === selectedVehicleId;
-                  return (
-                    <button
-                      key={v.vehicleId}
-                      type="button"
-                      onClick={() => {
-                        setSelectedVehicleId(v.vehicleId);
-                        setFocusTarget({
-                          id: `focus-${v.vehicleId}-${Date.now()}`,
-                          label: v.economicNumber,
-                          level: 'MUNICIPALITY',
-                          center: [v.snappedLongitude, v.snappedLatitude],
-                          zoom: 13.6,
-                        });
-                      }}
-                      className="eden-card flex cursor-pointer flex-col gap-1 p-2.5 text-left transition-colors"
-                      style={{
-                        borderColor: isSel
-                          ? 'var(--accent-eden)'
-                          : v.isOffRoute
-                            ? 'var(--status-critical)'
-                            : 'var(--border-subtle)',
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <VehicleStudioRender
-                            kind={resolveFleetVisualKind(v.vehicleType, v.mode)}
-                            accentHex={`#${v.routeColorHex}`}
-                            size="sm"
-                          />
-                          <span
-                            className="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white"
-                            style={{ backgroundColor: `#${v.routeColorHex}` }}
-                          >
-                            {v.routeCode}
-                          </span>
-                          <span className="font-mono-num text-xs font-bold">{v.economicNumber}</span>
-                        </div>
-                        <span
-                          className="eden-badge font-mono-num"
-                          style={{
-                            backgroundColor:
-                              v.signalFreshness === 'LIVE'
-                                ? 'var(--status-ok-tint)'
-                                : v.signalFreshness === 'SIGNAL_DELAYED'
-                                  ? 'var(--status-warning-tint)'
-                                  : 'var(--status-critical-tint)',
-                            color:
-                              v.signalFreshness === 'LIVE'
-                                ? 'var(--accent-eden-ink)'
-                                : v.signalFreshness === 'SIGNAL_DELAYED'
-                                  ? 'var(--status-warning-ink)'
-                                  : 'var(--status-critical-ink)',
-                          }}
-                        >
-                          {humanizeSignalFreshness(v.signalFreshness)} · {formatAgeSeconds(v.recordedAt)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        <span className="truncate">{v.nextStopName ? `Próx: ${v.nextStopName}` : v.headsign}</span>
-                        <span className="font-mono-num">
-                          {v.speedKmh.toFixed(0)} km/h · {humanizeTelemetrySource(v.sourceMode)}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* MÓDULO 2: CATÁLOGO DE RUTAS Y CREADOR VIAL SOBRE CALLES OSM */}
-          {activeModule === 'routes' && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="m-0 text-sm font-bold">Catálogo Maestro de Líneas Edomex</h2>
-                  <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Doble trazo estilo Google Maps sobre calles reales OpenStreetMap
-                  </p>
-                </div>
-                {policy?.canCreateRoutes && (
-                  <button
-                    type="button"
-                    className={routeBuilderActive ? 'eden-btn-danger text-xs' : 'eden-btn-primary flex items-center gap-1 text-xs'}
-                    onClick={() => {
-                      setRouteBuilderActive((a) => !a);
-                      setDraftStops([]);
-                    }}
-                  >
-                    <Plus size={14} />
-                    {routeBuilderActive ? 'Cancelar' : 'Nueva Ruta'}
-                  </button>
-                )}
-              </div>
-
-              {/* Selector de Sentido Ida / Vuelta */}
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  className={selectedDirection === 0 ? 'eden-btn-primary text-xs' : 'eden-btn-secondary text-xs'}
-                  onClick={() => setSelectedDirection(0)}
-                >
-                  Sentido 0 · Ida
-                </button>
-                <button
-                  type="button"
-                  className={selectedDirection === 1 ? 'eden-btn-primary text-xs' : 'eden-btn-secondary text-xs'}
-                  onClick={() => setSelectedDirection(1)}
-                >
-                  Sentido 1 · Vuelta
-                </button>
-              </div>
-
-              {/* Creador interactivo clic-en-mapa */}
-              {routeBuilderActive && (
-                <div
-                  className="eden-card flex flex-col gap-2 p-3"
-                  style={{ borderColor: 'var(--accent-eden)' }}
-                >
-                  <div className="text-xs font-bold" style={{ color: 'var(--accent-eden-ink)' }}>
-                    Trazador Vial OSRM · Haga clic sobre el mapa para colocar paradas ({draftStops.length})
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="Código (ej. TOL-C09)"
-                      value={newRouteCode}
-                      onChange={(e) => setNewRouteCode(e.target.value)}
-                    />
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="Color Hex"
-                      value={newRouteColor}
-                      onChange={(e) => setNewRouteColor(e.target.value)}
-                    />
-                    <input
-                      className="eden-input col-span-2 text-xs"
-                      placeholder="Nombre corto"
-                      value={newRouteShort}
-                      onChange={(e) => setNewRouteShort(e.target.value)}
-                    />
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="Terminal Origen"
-                      value={newRouteOrigin}
-                      onChange={(e) => setNewRouteOrigin(e.target.value)}
-                    />
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="Terminal Destino"
-                      value={newRouteDest}
-                      onChange={(e) => setNewRouteDest(e.target.value)}
-                    />
-                    <select
-                      className="eden-input text-xs"
-                      value={newRouteMode}
-                      onChange={(e) => setNewRouteMode(e.target.value as TransitMode)}
-                    >
-                      <option value="CORREDOR_METROPOLITANO">Camión Corredor Metropolitano</option>
-                      <option value="BRT_MEXIBUS">BRT Mexibús Articulado</option>
-                      <option value="AUTOBUS_CONCESIONADO">Camión Concesionado</option>
-                      <option value="MICROBUS_CONCESIONADO">Microbús Concesionado</option>
-                      <option value="COMBI_ALIMENTADORA">Combi / Van Concesionada</option>
-                      <option value="RUTA_INTERMUNICIPAL">Camión Intermunicipal</option>
-                    </select>
-                    <select
-                      className="eden-input text-xs"
-                      value={newRouteRegion}
-                      onChange={(e) => setNewRouteRegion(e.target.value as EdomexRegionCode)}
-                    >
-                      <option value="VALLE_TOLUCA">Valle de Toluca</option>
-                      <option value="ZMVM_ORIENTE">ZMVM Oriente</option>
-                      <option value="ZMVM_NORPONIENTE">ZMVM Norponiente</option>
-                      <option value="ZMVM_NORTE">ZMVM Norte / AIFA</option>
-                      <option value="NORTE_ATLACOMULCO">Norte Atlacomulco</option>
-                      <option value="SUR_VALLE_TEJUPILCO">Sur Valle Bravo / Tejupilco</option>
-                    </select>
-                    <input
-                      type="number"
-                      className="eden-input text-xs"
-                      placeholder="Tarifa MXN"
-                      value={newRouteFare}
-                      onChange={(e) => setNewRouteFare(Number(e.target.value))}
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className="eden-btn-primary flex-1 text-xs"
-                      onClick={handlePublishNewRoute}
-                    >
-                      Ajustar a Calles OSM y Publicar
-                    </button>
-                    <button
-                      type="button"
-                      className="eden-btn-secondary text-xs"
-                      onClick={() => setDraftStops([])}
-                    >
-                      Reiniciar puntos
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <input
-                className="eden-input text-xs"
-                placeholder="Buscar línea, municipio, CETRAM o terminal..."
-                value={routeSearch}
-                onChange={(e) => setRouteSearch(e.target.value)}
-              />
-
-              <div className="flex flex-col gap-1.5">
-                {filteredRoutes.map((r) => {
-                  const isSel = r.id === selectedRouteId;
-                  const variant =
-                    r.variants.find((v) => v.directionId === selectedDirection) ?? r.variants[0]!;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRouteId(isSel ? null : r.id);
-                        const mid =
-                          variant.coordinates[Math.floor(variant.coordinates.length / 2)] ??
-                          [-99.65, 19.29];
-                        setFocusTarget({
-                          id: `route-${r.id}-${Date.now()}`,
-                          label: r.shortName,
-                          level: 'MUNICIPALITY',
-                          center: [mid[0], mid[1]],
-                          zoom: 11.8,
-                        });
-                      }}
-                      className="eden-card flex cursor-pointer flex-col gap-1 p-2.5 text-left"
-                      style={{
-                        borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="rounded px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white"
-                            style={{ backgroundColor: `#${r.colorHex}` }}
-                          >
-                            {r.code}
-                          </span>
-                          <span className="truncate text-xs font-bold">{r.shortName}</span>
-                        </div>
-                        <span className="font-mono-num text-xs font-semibold">
-                          ${r.fareMxn.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        {variant.headsign}
-                      </div>
-                      <div className="flex items-center justify-between font-mono-num text-[10px]" style={{ color: 'var(--ink-tertiary)' }}>
-                        <span>
-                          {variant.stops.length} estaciones · {(variant.totalLengthM / 1000).toFixed(1)} km ·{' '}
-                          {variant.coordinates.length} vértices OSM
-                        </span>
-                        <span>Cada {r.frequencyPeakMin}m</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* MÓDULO 3: ERP EMPRESARIAL DE CONCESIONARIOS (AISLADO POR TENANT) */}
-          {activeModule === 'erp' && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="m-0 text-sm font-bold">ERP Empresarial de Concesionario</h2>
-                  <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    {user?.organizationName ?? 'Supervisión de Concesiones'} · Privado ante Municipios
-                  </p>
-                </div>
-                {erpBi && (
-                  <button
-                    type="button"
-                    className="eden-btn-secondary flex items-center gap-1 text-xs"
-                    onClick={handleExportErpCsv}
-                  >
-                    <DownloadSimple size={14} />
-                    CSV BI
-                  </button>
-                )}
-              </div>
-
-              {erpBi && (
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="eden-card p-2">
-                    <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Flota Propia
-                    </div>
-                    <div className="font-mono-num text-base font-bold">{erpBi.totalUnits}</div>
-                  </div>
-                  <div className="eden-card p-2">
-                    <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Disponibilidad
-                    </div>
-                    <div className="font-mono-num text-base font-bold">
-                      {erpBi.fleetAvailabilityPct}%
-                    </div>
-                  </div>
-                  <div className="eden-card p-2">
-                    <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Adherencia
-                    </div>
-                    <div className="font-mono-num text-base font-bold" style={{ color: 'var(--accent-eden-ink)' }}>
-                      {erpBi.corridorAdherencePct}%
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Alta de Vehículo con validación de límite de licencia SaaS */}
-              {(user?.role === 'ConcessionaireAdmin' || user?.role === 'StateAuthority') && (
-                <div className="eden-card flex flex-col gap-2 p-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <Bus size={15} style={{ color: 'var(--accent-eden)' }} />
-                    Registrar Unidad en Padrón ({vehicles.length} registradas)
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="No. Económico"
-                      value={newVehEcon}
-                      onChange={(e) => setNewVehEcon(e.target.value)}
-                    />
-                    <input
-                      className="eden-input text-xs"
-                      placeholder="Placa"
-                      value={newVehPlate}
-                      onChange={(e) => setNewVehPlate(e.target.value)}
-                    />
-                    <select
-                      className="eden-input text-xs"
-                      value={newVehType}
-                      onChange={(e) => setNewVehType(e.target.value as VehicleType)}
-                    >
-                      <option value="BUS_STANDARD">Camión Urbano Estándar</option>
-                      <option value="BUS_ELECTRIC">Camión Eléctrico</option>
-                      <option value="MICROBUS">Microbús Concesionado</option>
-                      <option value="COMBI_CONCESIONADA">Combi / Urvan Concesionada</option>
-                      <option value="BRT_ARTICULATED">Mexibús Articulado BRT</option>
-                      <option value="MIDIBUS">Midibús</option>
-                      <option value="TROLEBUS_12M">Trolebús 12m</option>
-                    </select>
-                    <input
-                      type="number"
-                      className="eden-input text-xs"
-                      placeholder="Capacidad"
-                      value={newVehCap}
-                      onChange={(e) => setNewVehCap(Number(e.target.value))}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="eden-btn-primary text-xs"
-                    onClick={handleRegisterVehicle}
-                  >
-                    Dar de Alta Unidad
-                  </button>
-                </div>
-              )}
-
-              {/* Semáforo de Vencimientos Documentales */}
-              <div className="eden-card flex flex-col gap-1.5 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <FileText size={15} style={{ color: 'var(--accent-eden)' }} />
-                  Vencimiento de Pólizas, Tarjetones y Concesiones ({complianceDocs.length})
-                </div>
-                {complianceDocs.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="flex items-center justify-between border-t pt-1.5 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div>
-                      <div className="font-semibold">{doc.entityLabel}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        {humanizeDocType(doc.docType)} · {doc.documentNumber}
-                      </div>
-                    </div>
-                    <span
-                      className="eden-badge font-mono-num"
-                      style={{
-                        backgroundColor:
-                          doc.complianceStatus === 'VALID'
-                            ? 'var(--status-ok-tint)'
-                            : doc.complianceStatus === 'EXPIRING_SOON'
-                              ? 'var(--status-warning-tint)'
-                              : 'var(--status-critical-tint)',
-                        color:
-                          doc.complianceStatus === 'VALID'
-                            ? 'var(--accent-eden-ink)'
-                            : doc.complianceStatus === 'EXPIRING_SOON'
-                              ? 'var(--status-warning-ink)'
-                              : 'var(--status-critical-ink)',
-                      }}
-                    >
-                      {humanizeDocCompliance(doc.complianceStatus)} · {doc.daysUntilExpiry}d
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Órdenes de Taller y Mantenimiento Vehicular (exclusivo empresa) */}
-              {(user?.role === 'ConcessionaireAdmin' || user?.role === 'FleetSupervisor') && (
-                <div className="eden-card flex flex-col gap-2 p-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <Wrench size={15} style={{ color: 'var(--accent-eden)' }} />
-                    Mantenimiento Vehicular Privado ({maintenanceOrders.length})
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      className="eden-input text-xs"
-                      value={mntVehicleId}
-                      onChange={(e) => setMntVehicleId(e.target.value)}
-                    >
-                      {vehicles.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.economicNumber} ({v.licensePlate})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="eden-input text-xs"
-                      value={mntType}
-                      onChange={(e) =>
-                        setMntType(
-                          e.target.value as
-                            | 'PREVENTIVE'
-                            | 'BRAKES_TIRES'
-                            | 'ELECTRICAL_AVL'
-                            | 'CORRECTIVE',
-                        )
-                      }
-                    >
-                      <option value="PREVENTIVE">Preventivo</option>
-                      <option value="BRAKES_TIRES">Frenos y Neumáticos</option>
-                      <option value="ELECTRICAL_AVL">Eléctrico / GNSS</option>
-                      <option value="CORRECTIVE">Correctivo</option>
-                    </select>
-                    <input
-                      className="eden-input col-span-2 text-xs"
-                      placeholder="Descripción de orden"
-                      value={mntDesc}
-                      onChange={(e) => setMntDesc(e.target.value)}
-                    />
-                    <input
-                      type="number"
-                      className="eden-input text-xs"
-                      placeholder="Odómetro km"
-                      value={mntOdometer}
-                      onChange={(e) => setMntOdometer(Number(e.target.value))}
-                    />
-                    <input
-                      type="number"
-                      className="eden-input text-xs"
-                      placeholder="Costo MXN"
-                      value={mntCost}
-                      onChange={(e) => setMntCost(Number(e.target.value))}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary text-xs"
-                    onClick={handleCreateMaintenanceOrder}
-                  >
-                    Programar Orden de Taller
-                  </button>
-
-                  {maintenanceOrders.map((o) => (
-                    <div
-                      key={o.id}
-                      className="flex items-center justify-between border-t pt-1.5 text-xs"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <div>
-                        <strong>{o.economicNumber}</strong> · {humanizeMaintenanceType(o.maintenanceType)}
-                        <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          {o.description}
-                        </div>
-                      </div>
-                      <span className="font-mono-num font-semibold">${o.costMxn}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Padrón laboral de conductores */}
-              <div className="eden-card flex flex-col gap-1.5 p-2.5">
-                <div className="text-xs font-bold">Padrón de Operadores ({operators.length})</div>
-                {operators.map((op) => (
-                  <div
-                    key={op.id}
-                    className="flex items-center justify-between border-t pt-1.5 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div>
-                      <div className="font-semibold">{op.fullName}</div>
-                      <div className="font-mono-num text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        Gafete {op.badgeCode} · Lic. {op.licenseNumber}
-                      </div>
-                    </div>
-                    <span className="eden-badge" style={{ backgroundColor: 'var(--accent-eden-tint)', color: 'var(--accent-eden-ink)' }}>
-                      {humanizeOperatorStatus(op.status)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* MÓDULO 4: GOBIERNO E INTELIGENCIA DE MOVILIDAD URBANA */}
-          {activeModule === 'government' && municipalReport && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="m-0 text-sm font-bold">Observatorio Institucional de Movilidad</h2>
-                  <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Alcance jurisdiccional: <span className="font-mono-num">{municipalReport.scopeHierarchy}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className={showHeatmap ? 'eden-btn-primary flex items-center gap-1 text-xs' : 'eden-btn-secondary flex items-center gap-1 text-xs'}
-                  onClick={() => setShowHeatmap((h) => !h)}
-                >
-                  <Flame size={14} />
-                  {showHeatmap ? 'Calor Activo' : 'Mapa Calor'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="eden-card p-2">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Activas / Inactivas
-                  </div>
-                  <div className="font-mono-num text-sm font-bold">
-                    {municipalReport.totalActiveUnits} / {municipalReport.totalInactiveUnits}
-                  </div>
-                </div>
-                <div className="eden-card p-2">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Cumplimiento
-                  </div>
-                  <div className="font-mono-num text-sm font-bold" style={{ color: 'var(--accent-eden-ink)' }}>
-                    {municipalReport.corridorCompliancePct}%
-                  </div>
-                </div>
-                <div className="eden-card p-2">
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Espera Red
-                  </div>
-                  <div className="font-mono-num text-sm font-bold">
-                    ~{municipalReport.estimatedNetworkWaitMin} min
-                  </div>
-                </div>
-              </div>
-
-              {/* Divulgación metodológica obligatoria (prohibido inferir delitos o aforo solo con GPS) */}
-              <div
-                className="eden-card p-2.5 text-[11px] leading-snug"
-                style={{ borderColor: 'var(--accent-eden)' }}
-              >
-                <div className="mb-1 flex items-center justify-between font-bold">
-                  <span>Transparencia Metodológica Obligatoria</span>
-                  <span className="font-mono-num" style={{ color: 'var(--accent-eden-ink)' }}>
-                    Confianza: {humanizeConfidenceLevel(municipalReport.methodologyDisclosure.confidenceLevel)}
-                  </span>
-                </div>
-                <div>
-                  <strong>Fuente:</strong> {municipalReport.methodologyDisclosure.dataSource}
-                </div>
-                <div className="mt-1" style={{ color: 'var(--ink-secondary)' }}>
-                  <strong>Limitación:</strong> {municipalReport.methodologyDisclosure.limitations}
-                </div>
-              </div>
-
-              {/* Asistente de Consultas para Funcionarios */}
-              <div className="eden-card flex flex-col gap-2 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <ChartBar size={15} style={{ color: 'var(--accent-eden)' }} />
-                  Asistente de Consultas para Funcionarios Públicos
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    className="eden-input flex-1 text-xs"
-                    value={assistantQuestion}
-                    onChange={(e) => setAssistantQuestion(e.target.value)}
-                    placeholder="Ej. ¿Qué zonas desatendidas requieren cobertura?"
-                  />
-                  <button
-                    type="button"
-                    className="eden-btn-primary text-xs"
-                    onClick={handleAskMunicipalAssistant}
-                  >
-                    Consultar
-                  </button>
-                </div>
-                {assistantReply && (
-                  <div className="rounded bg-black/15 p-2 text-xs">
-                    <div className="font-medium">{assistantReply.answer}</div>
-                    <div className="mt-1 text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Origen: {assistantReply.dataSource} · Limitaciones: {assistantReply.limitations}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Zonas Desatendidas Prioritarias */}
-              <div className="eden-card flex flex-col gap-1.5 p-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold">Diagnóstico de Cobertura Territorial</span>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary flex items-center gap-1 px-2 py-0.5 text-[11px]"
-                    onClick={() =>
-                      downloadBlob(
-                        `informe-movilidad-${municipalReport.scopeHierarchy}.json`,
-                        JSON.stringify(municipalReport, null, 2),
-                        'application/json',
-                      )
-                    }
-                  >
-                    <DownloadSimple size={12} />
-                    Exportar
-                  </button>
-                </div>
-                {municipalReport.underservedZones.slice(0, 10).map((z) => (
-                  <div
-                    key={z.municipalitySlug}
-                    className="flex flex-col gap-0.5 border-t pt-1.5 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <button
-                        type="button"
-                        className="cursor-pointer border-0 bg-transparent p-0 text-left font-semibold hover:underline"
-                        style={{ color: 'var(--ink-primary)' }}
-                        onClick={() => handleFocusMunicipality(z.municipalitySlug)}
-                      >
-                        {z.municipalityName}
-                      </button>
-                      <span
-                        className="eden-badge font-mono-num"
-                        style={{
-                          backgroundColor:
-                            z.coverageClassification === 'UNDERSERVED_PRIORITY'
-                              ? 'var(--status-critical-tint)'
-                              : z.coverageClassification === 'MODERATE_COVERAGE'
-                                ? 'var(--status-warning-tint)'
-                                : 'var(--status-ok-tint)',
-                          color:
-                            z.coverageClassification === 'UNDERSERVED_PRIORITY'
-                              ? 'var(--status-critical-ink)'
-                              : z.coverageClassification === 'MODERATE_COVERAGE'
-                                ? 'var(--status-warning-ink)'
-                                : 'var(--accent-eden-ink)',
-                        }}
-                      >
-                        ~{z.estimatedAvgWaitMin}m · {z.activeRoutesCount} rutas
-                      </span>
-                    </div>
-                    <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      {z.recommendation}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* MÓDULO 5: CENTRO DE MONITOREO SOS Y TRUST & SAFETY (6 ESTADOS) */}
-          {activeModule === 'safety' && (
-            <div className="flex flex-col gap-3">
-              <div>
-                <h2 className="m-0 text-sm font-bold">Centro Prioritario SOS y Trust & Safety</h2>
-                <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                  SOS sin filtro bloqueante · Sanciones automáticas prohibidas · Paro remoto prohibido
-                </p>
-              </div>
-
-              {/* Cola Prioritaria SOS */}
-              <div
-                className="eden-card flex flex-col gap-2 p-2.5"
-                style={{ borderColor: openSosCount > 0 ? 'var(--status-critical)' : 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <ShieldWarning size={16} style={{ color: 'var(--status-critical)' }} />
-                    Cola Prioritaria de Emergencias SOS ({sosAlerts.length})
-                  </div>
-                  <span className="eden-badge" style={{ backgroundColor: 'var(--status-critical-tint)', color: 'var(--status-critical-ink)' }}>
-                    <EyeSlash size={12} /> Oculta en mapa público
-                  </span>
-                </div>
-
-                {sosAlerts.length === 0 ? (
-                  <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Sin alertas SOS activas en su alcance actual.
-                  </div>
-                ) : (
-                  sosAlerts.map((sos) => (
-                    <div
-                      key={sos.id}
-                      className="flex flex-col gap-1.5 rounded border p-2 text-xs"
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono-num font-bold">{sos.folio}</span>
-                        <span className="eden-badge font-mono-num" style={{ backgroundColor: 'var(--status-critical-tint)', color: 'var(--status-critical-ink)' }}>
-                          {humanizeSosStatus(sos.status)} · Nivel {sos.escalationLevel}
-                        </span>
-                      </div>
-                      <div>
-                        <strong>{humanizeOriginRole(sos.originRole)}</strong> · {humanizeSosCategory(sos.category)}{' '}
-                        {sos.economicNumber ? `· Unidad ${sos.economicNumber}` : ''}
-                      </div>
-                      {sos.restrictedLat && sos.restrictedLon && (
-                        <div className="font-mono-num text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          Coord. restringida C5: {sos.restrictedLat.toFixed(5)}, {sos.restrictedLon.toFixed(5)}
-                        </div>
-                      )}
-                      {sos.status !== 'RESOLVED' && (
-                        <div className="mt-1 flex gap-1.5">
-                          <button
-                            type="button"
-                            className="eden-btn-secondary flex-1 py-1 text-[11px]"
-                            onClick={() => handleUpdateSosStatus(sos.id, 'ACKNOWLEDGED')}
-                          >
-                            Confirmar
-                          </button>
-                          <button
-                            type="button"
-                            className="eden-btn-secondary flex-1 py-1 text-[11px]"
-                            onClick={() => handleUpdateSosStatus(sos.id, 'ESCALATED')}
-                          >
-                            Escalar
-                          </button>
-                          <button
-                            type="button"
-                            className="eden-btn-primary flex-1 py-1 text-[11px]"
-                            onClick={() => handleUpdateSosStatus(sos.id, 'RESOLVED')}
-                          >
-                            Resolver
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {/* Moderación Humana Trust & Safety (6 estados obligatorios) */}
-              <div className="eden-card flex flex-col gap-2 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <Gavel size={16} style={{ color: 'var(--accent-eden)' }} />
-                  Trust & Safety · Revisión Humana y Debido Proceso ({trustCases.length})
-                </div>
-
-                {trustCases.map((tc) => (
-                  <div
-                    key={tc.id}
-                    className="flex flex-col gap-1.5 border-t pt-2 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono-num font-bold">
-                        {tc.folio} · {tc.routeCode} {tc.economicNumber ? `(${tc.economicNumber})` : ''}
-                      </span>
-                      <span
-                        className="eden-badge"
-                        style={{
-                          backgroundColor: 'var(--accent-eden-tint)',
-                          color: 'var(--accent-eden-ink)',
-                        }}
-                      >
-                        {TRUST_STATUS_LABELS[tc.status]}
-                      </span>
-                    </div>
-
-                    <div>{tc.description}</div>
-
-                    <div className="flex flex-wrap gap-1 text-[10px]">
-                      <span className="eden-badge" style={{ backgroundColor: 'var(--surface-canvas)' }}>
-                        Denunciante protegido: {tc.reporterAnonymizedRef}
-                      </span>
-                      <span className="eden-badge font-mono-num" style={{ backgroundColor: 'var(--surface-canvas)' }}>
-                        Corroboración: {tc.corroborationScore}/100 · Peso testigo: {tc.independentWitnessWeight}
-                      </span>
-                      <span className="eden-badge" style={{ backgroundColor: 'var(--status-ok-tint)', color: 'var(--accent-eden-ink)' }}>
-                        Sanción auto: PROHIBIDA
-                      </span>
-                    </div>
-
-                    {tc.antiFraudFlags.length > 0 && (
-                      <div className="text-[11px]" style={{ color: 'var(--status-warning-ink)' }}>
-                        Señales antifraude: {tc.antiFraudFlags.join(' · ')}
-                      </div>
-                    )}
-
-                    {tc.driverClarifications.length > 0 && (
-                      <div className="rounded bg-black/15 p-2 text-[11px]">
-                        <strong>Derecho de réplica del conductor:</strong>{' '}
-                        {tc.driverClarifications[tc.driverClarifications.length - 1]?.statement}
-                      </div>
-                    )}
-
-                    {tc.humanResolution && (
-                      <div className="text-[11px]" style={{ color: 'var(--accent-eden-ink)' }}>
-                        Resuelto por {tc.humanResolution.reviewerName}: {tc.humanResolution.decisionNotes}
-                      </div>
-                    )}
-
-                    {(user?.role === 'StateAuthority' ||
-                      user?.role === 'ControlCenterOperator' ||
-                      user?.role === 'ConcessionaireAdmin') && (
-                      <div>
-                        {reviewCaseId === tc.id ? (
-                          <div className="mt-1 flex flex-col gap-1.5">
-                            <select
-                              className="eden-input text-xs"
-                              value={reviewStatus}
-                              onChange={(e) => setReviewStatus(e.target.value as TrustCaseStatus)}
-                            >
-                              {Object.entries(TRUST_STATUS_LABELS).map(([k, lbl]) => (
-                                <option key={k} value={k}>
-                                  {lbl}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              className="eden-input text-xs"
-                              value={reviewNotes}
-                              onChange={(e) => setReviewNotes(e.target.value)}
-                              placeholder="Fundamentación de revisión humana..."
-                            />
-                            <div className="flex gap-1.5">
-                              <button
-                                type="button"
-                                className="eden-btn-primary flex-1 text-xs"
-                                onClick={() => handleSubmitHumanTrustReview(tc.id)}
-                              >
-                                Firmar Resolución Humana
-                              </button>
-                              <button
-                                type="button"
-                                className="eden-btn-secondary text-xs"
-                                onClick={() => setReviewCaseId(null)}
-                              >
-                                Cancelar
-                              </button>
+                  {erpTab === 'docs' && (
+                    <div className="flex max-h-[50vh] flex-col gap-1.5 overflow-y-auto">
+                      {complianceDocs.map((doc) => (
+                        <div key={doc.id} className="eden-card flex items-center justify-between p-2.5 text-xs">
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold">{doc.entityLabel}</div>
+                            <div className="truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {humanizeDocType(doc.docType)}
                             </div>
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="eden-btn-secondary mt-1 py-1 text-[11px]"
-                            onClick={() => setReviewCaseId(tc.id)}
+                          <span
+                            className="eden-badge font-mono-num"
+                            style={{
+                              backgroundColor:
+                                doc.complianceStatus === 'VALID'
+                                  ? 'var(--status-ok-tint)'
+                                  : doc.complianceStatus === 'EXPIRING_SOON'
+                                    ? 'var(--status-warning-tint)'
+                                    : 'var(--status-critical-tint)',
+                              color:
+                                doc.complianceStatus === 'VALID'
+                                  ? 'var(--accent-eden-ink)'
+                                  : doc.complianceStatus === 'EXPIRING_SOON'
+                                    ? 'var(--status-warning-ink)'
+                                    : 'var(--status-critical-ink)',
+                            }}
                           >
-                            Dictaminar Expediente (6 Estados)
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {/* Publicar aviso de servicio */}
-              <div className="eden-card flex flex-col gap-2 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <Warning size={15} style={{ color: 'var(--status-warning)' }} />
-                  Emitir Aviso Vial o Interrupción ({incidents.length})
-                </div>
-                <input
-                  className="eden-input text-xs"
-                  placeholder="Título del aviso (ej. Obras viales en Paseo Tollocan)"
-                  value={newIncTitle}
-                  onChange={(e) => setNewIncTitle(e.target.value)}
-                />
-                <input
-                  className="eden-input text-xs"
-                  placeholder="Detalle e instrucciones para pasajeros/operadores"
-                  value={newIncDesc}
-                  onChange={(e) => setNewIncDesc(e.target.value)}
-                />
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={newIncPublic}
-                    onChange={(e) => setNewIncPublic(e.target.checked)}
-                  />
-                  Publicar en App Ciudadana y GTFS-Realtime ServiceAlerts
-                </label>
-                <button
-                  type="button"
-                  className="eden-btn-secondary text-xs"
-                  onClick={handleCreateOperationalIncident}
-                >
-                  Emitir Aviso
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* MÓDULO 6: COMERCIAL SAAS, PAGOS PARTIDA DOBLE, AUDITORÍA SHA-256 Y GTFS */}
-          {activeModule === 'commercial' && (
-            <div className="flex flex-col gap-3">
-              <div>
-                <h2 className="m-0 text-sm font-bold">SaaS Comercial, Pagos, SHA-256 y GTFS</h2>
-                <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                  Licenciamiento B2B/B2G, conciliación contable e interoperabilidad abierta
-                </p>
-              </div>
-
-              {/* Estado de Infraestructura Frente A: PostGIS RLS + Pasarelas PSP PCI-DSS */}
-              {infraStatus && (
-                <div className="eden-card flex flex-col gap-2 p-2.5 text-xs">
-                  <div className="flex items-center justify-between font-bold">
-                    <span>Infraestructura Productiva y Pasarelas PCI-DSS</span>
-                    <span
-                      className="eden-badge font-mono-num"
-                      style={{
-                        backgroundColor: 'var(--accent-eden-tint)',
-                        color: 'var(--accent-eden-ink)',
-                      }}
-                    >
-                      {humanizeStorageDriver(infraStatus.storageDriver)}
-                    </span>
-                  </div>
-                  <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Aislamiento estricto por fila (RLS) ·{' '}
-                    {humanizeRedisPubSubMode(infraStatus.redisPubSub?.mode ?? 'IN_MEMORY_FALLBACK')} · Stripe{' '}
-                    <span className="font-mono-num">{infraStatus.pspGateways.stripe.apiVersion}</span> · Conekta{' '}
-                    <span className="font-mono-num">{infraStatus.pspGateways.conekta.apiVersion}</span>
-                  </div>
-
-                  {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
-                    <form
-                      action="/api/v1/payments/psp/checkout-session"
-                      method="POST"
-                      className="flex flex-col gap-2 border-t pt-2"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleCreatePspCheckout();
-                      }}
-                    >
-                      <fieldset className="m-0 border-0 p-0">
-                        <legend className="mb-1 text-[11px] font-semibold">
-                          Proveedor certificado PCI-DSS Nivel 1
-                        </legend>
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="radio"
-                              id="psp-radio-stripe"
-                              name="psp_provider"
-                              value="stripe"
-                              checked={pspProvider === 'stripe'}
-                              onChange={() => setPspProvider('stripe')}
-                            />
-                            <label htmlFor="psp-radio-stripe">Stripe (Dynamic Methods)</label>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="radio"
-                              id="psp-radio-conekta"
-                              name="psp_provider"
-                              value="conekta"
-                              checked={pspProvider === 'conekta'}
-                              onChange={() => setPspProvider('conekta')}
-                            />
-                            <label htmlFor="psp-radio-conekta">Conekta (SPEI / OXXO)</label>
-                          </div>
+                            {humanizeDocCompliance(doc.complianceStatus)} · {doc.daysUntilExpiry}d
+                          </span>
                         </div>
-                      </fieldset>
+                      ))}
+                    </div>
+                  )}
 
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="psp-amount-mxn" className="text-[11px] font-semibold">
-                          Importe a facturar (MXN)
-                        </label>
-                        <input
-                          id="psp-amount-mxn"
-                          name="amount_mxn"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="\d+"
-                          className="eden-input font-mono-num text-xs"
-                          value={pspAmountMxn}
-                          onChange={(e) => setPspAmountMxn(Number(e.target.value.replace(/\D/g, '') || '0'))}
-                          required
-                        />
+                  {erpTab === 'workshop' && (
+                    <div className="flex flex-col gap-2">
+                      <div className="eden-card flex flex-col gap-1.5 p-2.5">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            className="eden-input text-xs"
+                            value={mntVehicleId}
+                            onChange={(e) => setMntVehicleId(e.target.value)}
+                          >
+                            {vehicles.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.economicNumber}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            className="eden-input text-xs"
+                            value={mntType}
+                            onChange={(e) =>
+                              setMntType(
+                                e.target.value as
+                                  | 'PREVENTIVE'
+                                  | 'BRAKES_TIRES'
+                                  | 'ELECTRICAL_AVL'
+                                  | 'CORRECTIVE',
+                              )
+                            }
+                          >
+                            <option value="PREVENTIVE">Preventivo</option>
+                            <option value="BRAKES_TIRES">Frenos</option>
+                            <option value="ELECTRICAL_AVL">Eléctrico / GPS</option>
+                            <option value="CORRECTIVE">Correctivo</option>
+                          </select>
+                          <input
+                            className="eden-input col-span-2 text-xs"
+                            placeholder="Servicio a realizar"
+                            value={mntDesc}
+                            onChange={(e) => setMntDesc(e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            className="eden-input text-xs"
+                            placeholder="Km"
+                            value={mntOdometer}
+                            onChange={(e) => setMntOdometer(Number(e.target.value))}
+                          />
+                          <input
+                            type="number"
+                            className="eden-input text-xs"
+                            placeholder="MXN"
+                            value={mntCost}
+                            onChange={(e) => setMntCost(Number(e.target.value))}
+                          />
+                        </div>
+                        <button type="button" className="eden-btn-primary text-xs" onClick={handleCreateMaintenanceOrder}>
+                          Agendar Taller
+                        </button>
                       </div>
 
-                      <button type="submit" className="eden-btn-primary text-xs">
-                        Generar orden por ${Number(pspAmountMxn || 0).toFixed(2)} MXN
-                      </button>
-
-                      {createdCheckoutSession && (
-                        <div
-                          className="rounded p-2 text-[11px]"
-                          style={{
-                            backgroundColor: 'var(--surface-canvas)',
-                            border: '1px solid var(--border-subtle)',
-                          }}
-                        >
-                          <div className="font-mono-num font-semibold">
-                            {humanizeExecutionMode(createdCheckoutSession.executionMode)} · {createdCheckoutSession.sessionId}
+                      <div className="flex max-h-[34vh] flex-col gap-1.5 overflow-y-auto">
+                        {maintenanceOrders.map((o) => (
+                          <div key={o.id} className="eden-card flex items-center justify-between p-2 text-xs">
+                            <div className="min-w-0">
+                              <strong>{o.economicNumber}</strong> · {humanizeMaintenanceType(o.maintenanceType)}
+                            </div>
+                            <span className="font-mono-num font-bold">${o.costMxn}</span>
                           </div>
-                          <div className="truncate font-mono-num" style={{ color: 'var(--accent-eden-ink)' }}>
-                            {createdCheckoutSession.checkoutUrl}
-                          </div>
-                        </div>
-                      )}
-                    </form>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
 
-              {/* Facturación Electrónica Mexicana CFDI 4.0 (SAT Anexo 20) */}
-              {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
-                <CfdiFiscalPanel
-                  apiBase={API_BASE}
-                  token={token}
-                  organizationName={user?.organizationName ?? null}
-                  onNotify={(msg) => setStatusNotice(msg)}
-                  onError={(msg) => setErrorBanner(msg)}
-                />
+              {/* MÓDULO 4: OBSERVATORIO GUBERNAMENTAL CON PESTAÑAS BENTO */}
+              {activeModule === 'government' && municipalReport && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-sm font-extrabold">Observatorio Urbano</h2>
+                    <button
+                      type="button"
+                      className={showHeatmap ? 'eden-btn-primary flex items-center gap-1 min-h-[30px] px-2.5 py-1 text-xs' : 'eden-btn-secondary flex items-center gap-1 min-h-[30px] px-2.5 py-1 text-xs'}
+                      onClick={() => setShowHeatmap((h) => !h)}
+                    >
+                      <Flame size={13} />
+                      Calor
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="eden-card p-2">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Activas</div>
+                      <div className="font-display-hero text-[24px]">{municipalReport.totalActiveUnits}</div>
+                    </div>
+                    <div className="eden-card p-2">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Corredor</div>
+                      <div className="font-display-hero text-[24px]" style={{ color: 'var(--accent-eden-ink)' }}>
+                        {municipalReport.corridorCompliancePct}%
+                      </div>
+                    </div>
+                    <div className="eden-card p-2">
+                      <div className="text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>Espera</div>
+                      <div className="font-display-hero text-[24px]">~{municipalReport.estimatedNetworkWaitMin}m</div>
+                    </div>
+                  </div>
+
+                  <details className="eden-card px-2.5 py-2 text-[11px]">
+                    <summary className="flex cursor-pointer items-center justify-between font-semibold">
+                      <span className="flex items-center gap-1.5">
+                        <span className="status-dot status-dot-info" />
+                        Metodología GPS verificada
+                      </span>
+                      <span className="font-mono-num" style={{ color: 'var(--accent-eden-ink)' }}>
+                        {humanizeConfidenceLevel(municipalReport.methodologyDisclosure.confidenceLevel)}
+                      </span>
+                    </summary>
+                    <div className="mt-1.5 leading-snug" style={{ color: 'var(--ink-secondary)' }}>
+                      {municipalReport.methodologyDisclosure.dataSource}. {municipalReport.methodologyDisclosure.limitations}
+                    </div>
+                  </details>
+
+                  <div role="tablist" aria-label="Observatorio" className="glass-tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={govTab === 'zones'}
+                      onClick={() => setGovTab('zones')}
+                      className="glass-tab"
+                    >
+                      Cobertura
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={govTab === 'query'}
+                      onClick={() => setGovTab('query')}
+                      className="glass-tab"
+                    >
+                      Consulta
+                    </button>
+                  </div>
+
+                  {govTab === 'zones' ? (
+                    <div className="flex max-h-[44vh] flex-col gap-1.5 overflow-y-auto">
+                      {municipalReport.underservedZones.slice(0, 10).map((z) => (
+                        <button
+                          key={z.municipalitySlug}
+                          type="button"
+                          onClick={() => handleFocusMunicipality(z.municipalitySlug)}
+                          className="eden-card flex cursor-pointer items-center justify-between p-2.5 text-left text-xs"
+                        >
+                          <span className="font-semibold">{z.municipalityName}</span>
+                          <span
+                            className="eden-badge font-mono-num"
+                            style={{
+                              backgroundColor:
+                                z.coverageClassification === 'UNDERSERVED_PRIORITY'
+                                  ? 'var(--status-critical-tint)'
+                                  : z.coverageClassification === 'MODERATE_COVERAGE'
+                                    ? 'var(--status-warning-tint)'
+                                    : 'var(--status-ok-tint)',
+                              color:
+                                z.coverageClassification === 'UNDERSERVED_PRIORITY'
+                                  ? 'var(--status-critical-ink)'
+                                  : z.coverageClassification === 'MODERATE_COVERAGE'
+                                    ? 'var(--status-warning-ink)'
+                                    : 'var(--accent-eden-ink)',
+                            }}
+                          >
+                            ~{z.estimatedAvgWaitMin}m · {z.activeRoutesCount} líneas
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex gap-1.5">
+                        <input
+                          className="eden-input flex-1 text-xs"
+                          value={assistantQuestion}
+                          onChange={(e) => setAssistantQuestion(e.target.value)}
+                          placeholder="Pregunta territorial..."
+                        />
+                        <button
+                          type="button"
+                          className="eden-btn-primary text-xs"
+                          onClick={handleAskMunicipalAssistant}
+                        >
+                          Consultar
+                        </button>
+                      </div>
+                      {assistantReply && (
+                        <div className="eden-card p-2.5 text-xs leading-snug">
+                          <div>{assistantReply.answer}</div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
-              {/* Verificador de Auditoría Inmutable SHA-256 */}
-              <div
-                className="eden-card flex flex-col gap-1.5 p-2.5"
-                style={{ borderColor: auditVerify?.valid ? 'var(--accent-eden)' : 'var(--status-critical)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <CheckCircle size={16} style={{ color: 'var(--accent-eden)' }} />
-                    Cadena Criptográfica SHA-256
-                  </div>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary px-2 py-0.5 text-[11px]"
-                    onClick={handleReverifyAuditChain}
-                  >
-                    Re-verificar
-                  </button>
-                </div>
-                {auditVerify && (
-                  <>
-                    <div className="text-xs">{auditVerify.detail}</div>
-                    <div className="truncate font-mono-num text-[10px]" style={{ color: 'var(--ink-secondary)' }}>
-                      Head Hash: {auditVerify.headHash}
-                    </div>
-                  </>
-                )}
-                <div className="mt-1 max-h-32 overflow-y-auto border-t pt-1 text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {auditEvents.slice(0, 8).map((ev) => (
-                    <div key={ev.eventId} className="flex items-center justify-between py-0.5 font-mono-num">
-                      <span className="truncate">
-                        #{ev.eventId} {ev.actionCode} ({ev.actorRole})
-                      </span>
-                      <span style={{ color: 'var(--ink-tertiary)' }}>{ev.entryHash.slice(0, 8)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Conciliación Contable de Partida Doble */}
-              {reconciliation && (
-                <div className="eden-card flex flex-col gap-1.5 p-2.5">
+              {/* MÓDULO 5: SOS Y TRUST & SAFETY CON PESTAÑAS BENTO */}
+              {activeModule === 'safety' && (
+                <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-bold">
-                      <CurrencyCircleDollar size={16} style={{ color: 'var(--accent-eden)' }} />
-                      Libro Mayor de Pagos QR/NFC (Partida Doble)
-                    </div>
-                    <span className="eden-badge" style={{ backgroundColor: 'var(--status-ok-tint)', color: 'var(--accent-eden-ink)' }}>
-                      {reconciliation.balanced ? 'BALANCEADO' : 'DESCUADRE'}
+                    <h2 className="m-0 text-sm font-extrabold">SOS y Debido Proceso</h2>
+                    <span className="eden-badge" style={{ backgroundColor: 'var(--status-critical-tint)', color: 'var(--status-critical-ink)' }}>
+                      <EyeSlash size={12} /> Oculta al público
                     </span>
                   </div>
-                  <div className="font-mono-num text-xs">
-                    Movimientos: <strong>{reconciliation.entriesCount}</strong> · Volumen:{' '}
-                    <strong>{formatMxnFromMinor(reconciliation.totalVolumeMinorMxn)}</strong>
-                  </div>
-                  {reconciliation.entries.slice(0, 5).map((tx) => (
-                    <div
-                      key={tx.id}
-                      className="flex items-center justify-between border-t pt-1 text-[11px]"
-                      style={{ borderColor: 'var(--border-subtle)' }}
+
+                  <div role="tablist" aria-label="Seguridad" className="glass-tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={safetyTab === 'sos'}
+                      onClick={() => setSafetyTab('sos')}
+                      className="glass-tab"
                     >
-                      <div>
-                        <div className="font-semibold">
-                          {humanizeLedgerTxType(tx.txType)} · <span className="font-mono-num">{formatMxnFromMinor(tx.amountMinorMxn)}</span>
+                      SOS ({sosAlerts.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={safetyTab === 'trust'}
+                      onClick={() => setSafetyTab('trust')}
+                      className="glass-tab"
+                    >
+                      Casos ({trustCases.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={safetyTab === 'advisories'}
+                      onClick={() => setSafetyTab('advisories')}
+                      className="glass-tab"
+                    >
+                      Avisos ({incidents.length})
+                    </button>
+                  </div>
+
+                  {safetyTab === 'sos' && (
+                    <div className="flex max-h-[52vh] flex-col gap-2 overflow-y-auto">
+                      {sosAlerts.length === 0 ? (
+                        <div className="eden-card p-3 text-center text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                          Sin alertas SOS activas.
                         </div>
-                        <div style={{ color: 'var(--ink-secondary)' }}>{humanizeLedgerStatus(tx.status)}</div>
-                      </div>
-                      {(tx.txType === 'TRANSIT_FARE_QR' || tx.txType === 'TRANSIT_FARE_NFC') &&
-                        tx.status === 'SETTLED' && (
-                          <button
-                            type="button"
-                            className="eden-btn-secondary px-2 py-0.5 text-[10px]"
-                            onClick={() => handleRefundTransaction(tx.id)}
-                          >
-                            Reembolsar
-                          </button>
-                        )}
+                      ) : (
+                        sosAlerts.map((sos) => (
+                          <div key={sos.id} className="eden-card flex flex-col gap-1.5 p-2.5 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="flex items-center gap-1.5 font-mono-num font-bold">
+                                <span className="status-dot status-dot-critical" />
+                                {sos.folio}
+                              </span>
+                              <span className="eden-badge font-mono-num" style={{ backgroundColor: 'var(--status-critical-tint)', color: 'var(--status-critical-ink)' }}>
+                                {humanizeSosStatus(sos.status)}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px]">
+                              {humanizeOriginRole(sos.originRole)} · {humanizeSosCategory(sos.category)}
+                              {sos.economicNumber ? ` · ${sos.economicNumber}` : ''}
+                            </div>
+                            {sos.status !== 'RESOLVED' && (
+                              <div className="grid grid-cols-3 gap-1">
+                                <button
+                                  type="button"
+                                  className="eden-btn-secondary min-h-[30px] py-1 text-[11px]"
+                                  onClick={() => handleUpdateSosStatus(sos.id, 'ACKNOWLEDGED')}
+                                >
+                                  Atender
+                                </button>
+                                <button
+                                  type="button"
+                                  className="eden-btn-secondary min-h-[30px] py-1 text-[11px]"
+                                  onClick={() => handleUpdateSosStatus(sos.id, 'ESCALATED')}
+                                >
+                                  Escalar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="eden-btn-primary min-h-[30px] py-1 text-[11px]"
+                                  onClick={() => handleUpdateSosStatus(sos.id, 'RESOLVED')}
+                                >
+                                  Cerrar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
                     </div>
-                  ))}
+                  )}
+
+                  {safetyTab === 'trust' && (
+                    <div className="flex max-h-[52vh] flex-col gap-2 overflow-y-auto">
+                      {trustCases.map((tc) => (
+                        <div key={tc.id} className="eden-card flex flex-col gap-1.5 p-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono-num font-bold">
+                              {tc.folio} · {tc.routeCode}
+                            </span>
+                            <span className="eden-badge" style={{ backgroundColor: 'var(--accent-eden-tint)', color: 'var(--accent-eden-ink)' }}>
+                              {TRUST_STATUS_LABELS[tc.status]}
+                            </span>
+                          </div>
+                          <div className="text-[11.5px]">{tc.description}</div>
+                          <div className="flex flex-wrap gap-1 text-[10px]">
+                            <span className="eden-badge">{tc.reporterAnonymizedRef}</span>
+                            <span className="eden-badge font-mono-num">Peso {tc.independentWitnessWeight}</span>
+                            <span className="eden-badge" style={{ color: 'var(--accent-eden-ink)' }}>Sin sanción auto</span>
+                          </div>
+                          {tc.driverClarifications.length > 0 && (
+                            <div className="eden-card p-1.5 text-[11px]">
+                              <strong>Réplica:</strong> {tc.driverClarifications[tc.driverClarifications.length - 1]?.statement}
+                            </div>
+                          )}
+                          {(user?.role === 'StateAuthority' ||
+                            user?.role === 'ControlCenterOperator' ||
+                            user?.role === 'ConcessionaireAdmin') &&
+                            (reviewCaseId === tc.id ? (
+                              <div className="flex flex-col gap-1.5">
+                                <select
+                                  className="eden-input text-xs"
+                                  value={reviewStatus}
+                                  onChange={(e) => setReviewStatus(e.target.value as TrustCaseStatus)}
+                                >
+                                  {Object.entries(TRUST_STATUS_LABELS).map(([k, lbl]) => (
+                                    <option key={k} value={k}>
+                                      {lbl}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  className="eden-input text-xs"
+                                  value={reviewNotes}
+                                  onChange={(e) => setReviewNotes(e.target.value)}
+                                  placeholder="Dictamen humano..."
+                                />
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    className="eden-btn-primary flex-1 text-xs"
+                                    onClick={() => handleSubmitHumanTrustReview(tc.id)}
+                                  >
+                                    Firmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="eden-btn-secondary text-xs"
+                                    onClick={() => setReviewCaseId(null)}
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="eden-btn-secondary min-h-[30px] py-1 text-[11px]"
+                                onClick={() => setReviewCaseId(tc.id)}
+                              >
+                                Dictaminar
+                              </button>
+                            ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {safetyTab === 'advisories' && (
+                    <div className="eden-card flex flex-col gap-2 p-2.5">
+                      <input
+                        className="eden-input text-xs"
+                        placeholder="Título del aviso vial..."
+                        value={newIncTitle}
+                        onChange={(e) => setNewIncTitle(e.target.value)}
+                      />
+                      <input
+                        className="eden-input text-xs"
+                        placeholder="Detalle breve..."
+                        value={newIncDesc}
+                        onChange={(e) => setNewIncDesc(e.target.value)}
+                      />
+                      <label className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={newIncPublic}
+                          onChange={(e) => setNewIncPublic(e.target.checked)}
+                        />
+                        Visible a pasajeros
+                      </label>
+                      <button type="button" className="eden-btn-primary text-xs" onClick={handleCreateOperationalIncident}>
+                        Publicar Aviso
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Planes y Licencias Comerciales */}
-              <div className="eden-card flex flex-col gap-1.5 p-2.5">
-                <div className="text-xs font-bold">Planes Comerciales B2B / B2G ({plans.length})</div>
-                {plans.map((pl) => (
-                  <div
-                    key={pl.id}
-                    className="border-t pt-1.5 text-xs"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="flex items-center justify-between font-semibold">
-                      <span>{pl.name}</span>
-                      <span className="font-mono-num text-[11px]" style={{ color: 'var(--accent-eden-ink)' }}>
-                        Hasta {pl.includedUnitsLimit} uds
+              {/* MÓDULO 6: CFDI 4.0, LIBRO MAYOR, BITÁCORA HUMANIZADA Y GTFS */}
+              {activeModule === 'commercial' && (
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="m-0 text-sm font-extrabold">Fiscal, Pagos y Bitácora</h2>
+                    {reconciliation && (
+                      <span className="eden-badge" style={{ backgroundColor: 'var(--status-ok-tint)', color: 'var(--accent-eden-ink)' }}>
+                        <span className="status-dot status-dot-ok" />
+                        {reconciliation.balanced ? 'Balanceado' : 'Revisión'}
                       </span>
-                    </div>
-                    <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                      {humanizeBillingModel(pl.billingModel)} · Prueba {pl.trialDaysConfigurable} días
-                    </div>
+                    )}
                   </div>
-                ))}
 
-                {licenses.length > 0 && (
-                  <div className="mt-2 border-t pt-2" style={{ borderColor: 'var(--border-strong)' }}>
-                    <div className="mb-1 text-xs font-bold">Licencias Contratadas Activas</div>
-                    {licenses.map((lic) => (
-                      <div key={lic.organizationId} className="flex items-center justify-between py-1 text-xs">
-                        <span className="truncate">{lic.organizationName}</span>
-                        <span className="font-mono-num">
-                          {lic.registeredUnitsCount}/{lic.contractedUnitsLimit} uds · {humanizeSubscriptionStatus(lic.subscriptionStatus)}
+                  <div role="tablist" aria-label="Fiscal y Auditoría" className="glass-tablist">
+                    {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={commTab === 'cfdi'}
+                        onClick={() => setCommTab('cfdi')}
+                        className="glass-tab"
+                      >
+                        CFDI 4.0
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={commTab === 'audit'}
+                      onClick={() => setCommTab('audit')}
+                      className="glass-tab"
+                    >
+                      Bitácora
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={commTab === 'payments'}
+                      onClick={() => setCommTab('payments')}
+                      className="glass-tab"
+                    >
+                      Pagos
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={commTab === 'gtfs'}
+                      onClick={() => setCommTab('gtfs')}
+                      className="glass-tab"
+                    >
+                      GTFS
+                    </button>
+                  </div>
+
+                  {commTab === 'cfdi' &&
+                    (user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
+                      <CfdiFiscalPanel
+                        apiBase={API_BASE}
+                        token={token}
+                        organizationName={user?.organizationName ?? null}
+                        inline
+                        onNotify={(msg) => setStatusNotice(msg)}
+                        onError={(msg) => setErrorBanner(msg)}
+                      />
+                    )}
+
+                  {/* BITÁCORA DE EVENTOS 100% HUMANIZADA (CERO CÓDIGOS CRUDOS) */}
+                  {commTab === 'audit' && (
+                    <div className="flex flex-col gap-2">
+                      <div className="eden-card flex items-center justify-between px-2.5 py-2 text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold">
+                          <span className={auditVerify?.valid !== false ? 'status-dot status-dot-ok' : 'status-dot status-dot-critical'} />
+                          SHA-256 · {auditVerify?.checkedCount ?? auditEvents.length} bloques
                         </span>
+                        <button
+                          type="button"
+                          className="eden-btn-secondary min-h-[28px] px-2.5 py-0.5 text-[11px]"
+                          onClick={handleReverifyAuditChain}
+                        >
+                          Verificar
+                        </button>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
 
-              {/* Feeds Abiertos GTFS y GTFS-Realtime v2.0 */}
-              <div className="eden-card flex flex-col gap-2 p-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <GitBranch size={15} style={{ color: 'var(--accent-eden)' }} />
-                  Interoperabilidad GTFS y GTFS-Realtime v2.0
+                      <div className="flex max-h-[46vh] flex-col gap-1.5 overflow-y-auto">
+                        {auditEvents.slice(0, 12).map((ev) => {
+                          const tone = auditActionTone(ev.actionCode);
+                          const timeStr = new Date(ev.occurredAtUtc).toLocaleTimeString('es-MX', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          });
+                          return (
+                            <div
+                              key={ev.eventId}
+                              className="eden-card flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className={
+                                    tone === 'critical'
+                                      ? 'status-dot status-dot-critical'
+                                      : tone === 'warn'
+                                        ? 'status-dot status-dot-warn'
+                                        : tone === 'ok'
+                                          ? 'status-dot status-dot-ok'
+                                          : 'status-dot status-dot-info'
+                                  }
+                                />
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold">
+                                    <span className="font-mono-num text-[11px]" style={{ color: 'var(--ink-tertiary)' }}>
+                                      #{ev.eventId}
+                                    </span>{' '}
+                                    {humanizeAuditAction(ev.actionCode)}
+                                  </div>
+                                  <div className="truncate text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                                    {humanizeUserRole(ev.actorRole)} · <span className="font-mono-num">{timeStr}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                aria-label={`Copiar sello del evento ${ev.eventId}`}
+                                title="Copiar sello SHA-256"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(ev.entryHash);
+                                  setCopiedAuditId(ev.eventId);
+                                  setTimeout(() => setCopiedAuditId(null), 1500);
+                                }}
+                                className="eden-btn-secondary flex min-h-[28px] items-center gap-1 px-2 py-0.5 font-mono-num text-[10.5px]"
+                              >
+                                {copiedAuditId === ev.eventId ? (
+                                  <CheckCircle size={12} />
+                                ) : (
+                                  <Copy size={12} />
+                                )}
+                                {ev.entryHash.slice(0, 6)}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {commTab === 'payments' && (
+                    <div className="flex max-h-[52vh] flex-col gap-2 overflow-y-auto">
+                      {reconciliation && (
+                        <div className="eden-card flex flex-col gap-1.5 p-2.5">
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span>Libro Mayor ({reconciliation.entriesCount})</span>
+                            <span className="font-mono-num" style={{ color: 'var(--accent-eden-ink)' }}>
+                              {formatMxnFromMinor(reconciliation.totalVolumeMinorMxn)}
+                            </span>
+                          </div>
+                          {reconciliation.entries.slice(0, 5).map((tx) => (
+                            <div
+                              key={tx.id}
+                              className="flex items-center justify-between border-t pt-1.5 text-[11px]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <div>
+                                <div className="font-semibold">
+                                  {humanizeLedgerTxType(tx.txType)} ·{' '}
+                                  <span className="font-mono-num">{formatMxnFromMinor(tx.amountMinorMxn)}</span>
+                                </div>
+                                <div style={{ color: 'var(--ink-secondary)' }}>{humanizeLedgerStatus(tx.status)}</div>
+                              </div>
+                              {(tx.txType === 'TRANSIT_FARE_QR' || tx.txType === 'TRANSIT_FARE_NFC') &&
+                                tx.status === 'SETTLED' && (
+                                  <button
+                                    type="button"
+                                    className="eden-btn-secondary min-h-[26px] px-2 py-0.5 text-[10px]"
+                                    onClick={() => handleRefundTransaction(tx.id)}
+                                  >
+                                    Reembolsar
+                                  </button>
+                                )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
+                        <form
+                          action="/api/v1/payments/psp/checkout-session"
+                          method="POST"
+                          className="eden-card flex flex-col gap-2 p-2.5 text-xs"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleCreatePspCheckout();
+                          }}
+                        >
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <select
+                              aria-label="Pasarela PCI-DSS"
+                              className="eden-input text-xs"
+                              value={pspProvider}
+                              onChange={(e) => setPspProvider(e.target.value as 'stripe' | 'conekta')}
+                            >
+                              <option value="stripe">Stripe</option>
+                              <option value="conekta">Conekta SPEI</option>
+                            </select>
+                            <input
+                              id="psp-amount-mxn"
+                              name="amount_mxn"
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Importe MXN"
+                              className="eden-input font-mono-num text-xs"
+                              value={pspAmountMxn}
+                              onChange={(e) => setPspAmountMxn(Number(e.target.value.replace(/\D/g, '') || '0'))}
+                              required
+                            />
+                          </div>
+                          <button type="submit" className="eden-btn-primary text-xs">
+                            Cobrar ${Number(pspAmountMxn || 0).toFixed(2)} MXN
+                          </button>
+                          {createdCheckoutSession && (
+                            <div className="truncate font-mono-num text-[10.5px]" style={{ color: 'var(--accent-eden-ink)' }}>
+                              {humanizeExecutionMode(createdCheckoutSession.executionMode)} · {createdCheckoutSession.sessionId}
+                            </div>
+                          )}
+                        </form>
+                      )}
+
+                      {licenses.map((lic) => (
+                        <div key={lic.organizationId} className="eden-card flex items-center justify-between p-2 text-xs">
+                          <span className="truncate font-semibold">{lic.organizationName}</span>
+                          <span className="font-mono-num text-[11px]">
+                            {lic.registeredUnitsCount}/{lic.contractedUnitsLimit} · {humanizeSubscriptionStatus(lic.subscriptionStatus)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {commTab === 'gtfs' && (
+                    <div className="flex flex-col gap-2">
+                      {infraStatus && (
+                        <div className="eden-card flex items-center justify-between p-2.5 text-xs">
+                          <span>{humanizeRedisPubSubMode(infraStatus.redisPubSub?.mode ?? 'IN_MEMORY_FALLBACK')}</span>
+                          <span className="eden-badge font-mono-num" style={{ backgroundColor: 'var(--accent-eden-tint)', color: 'var(--accent-eden-ink)' }}>
+                            {humanizeStorageDriver(infraStatus.storageDriver)}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="eden-card flex flex-col gap-1.5 p-2.5">
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            className="eden-btn-secondary min-h-[32px] py-1 text-[11px]"
+                            onClick={() => handleLoadGtfsRealtime('vehicle-positions')}
+                          >
+                            Posiciones
+                          </button>
+                          <button
+                            type="button"
+                            className="eden-btn-secondary min-h-[32px] py-1 text-[11px]"
+                            onClick={() => handleLoadGtfsRealtime('trip-updates')}
+                          >
+                            Arribos
+                          </button>
+                          <button
+                            type="button"
+                            className="eden-btn-secondary min-h-[32px] py-1 text-[11px]"
+                            onClick={() => handleLoadGtfsRealtime('service-alerts')}
+                          >
+                            Avisos
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1 text-center text-[10.5px]">
+                          <a
+                            href={`${API_BASE}/api/v1/gtfs/edomex/realtime/vehicle-positions.pb`}
+                            className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                            download="vehicle-positions.pb"
+                          >
+                            .pb
+                          </a>
+                          <a
+                            href={`${API_BASE}/api/v1/gtfs/edomex/realtime/trip-updates.pb`}
+                            className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                            download="trip-updates.pb"
+                          >
+                            .pb
+                          </a>
+                          <a
+                            href={`${API_BASE}/api/v1/gtfs/edomex/realtime/service-alerts.pb`}
+                            className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                            download="service-alerts.pb"
+                          >
+                            .pb
+                          </a>
+                        </div>
+                        {gtfsPreview && (
+                          <pre className="m-0 max-h-36 overflow-auto rounded-xl bg-black/20 p-2 font-mono-num text-[10px]">
+                            {gtfsPreview}
+                          </pre>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="grid grid-cols-3 gap-1">
-                  <button
-                    type="button"
-                    className="eden-btn-secondary py-1 text-[11px]"
-                    onClick={() => handleLoadGtfsRealtime('vehicle-positions')}
-                  >
-                    Posiciones
-                  </button>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary py-1 text-[11px]"
-                    onClick={() => handleLoadGtfsRealtime('trip-updates')}
-                  >
-                    Arribos
-                  </button>
-                  <button
-                    type="button"
-                    className="eden-btn-secondary py-1 text-[11px]"
-                    onClick={() => handleLoadGtfsRealtime('service-alerts')}
-                  >
-                    Avisos
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 gap-1 text-center text-[10px]">
-                  <a
-                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/vehicle-positions.pb`}
-                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
-                    download="vehicle-positions.pb"
-                  >
-                    .pb Binario
-                  </a>
-                  <a
-                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/trip-updates.pb`}
-                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
-                    download="trip-updates.pb"
-                  >
-                    .pb Binario
-                  </a>
-                  <a
-                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/service-alerts.pb`}
-                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
-                    download="service-alerts.pb"
-                  >
-                    .pb Binario
-                  </a>
-                </div>
-                {gtfsPreview && (
-                  <pre className="m-0 max-h-40 overflow-auto rounded bg-black/25 p-2 font-mono-num text-[10px]">
-                    {gtfsPreview}
-                  </pre>
-                )}
-              </div>
-            </div>
+              )}
+            </aside>
           )}
-        </aside>
-      )}
 
       {/* CÁPSULA FLOTANTE DE FILTRO 3D POR MODALIDAD + PERSPECTIVA 3D + SEGUIMIENTO (EN COLUMNA DERECHA SIN SOLAPE) */}
       <div className="pointer-events-none hidden min-w-0 flex-1 flex-col items-end sm:flex">

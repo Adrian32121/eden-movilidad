@@ -174,70 +174,8 @@ export function snapPointToPolyline(
     };
   }
 
-  const cosLat = Math.cos(lat * DEG_TO_RAD);
-  const metersPerDegLat = 111_132.92;
-  const metersPerDegLon = 111_412.84 * cosLat;
-
-  let cumulativeBeforeSeg = 0;
-  let totalLengthM = 0;
-
-  let bestDistM = Number.POSITIVE_INFINITY;
-  let bestLat = coordinates[0]![1];
-  let bestLon = coordinates[0]![0];
-  let bestAlongM = 0;
-  let bestSegIdx = 0;
-  let bestBearing = 0;
-
-  for (let i = 0; i < coordinates.length - 1; i++) {
-    const a = coordinates[i]!;
-    const b = coordinates[i + 1]!;
-    const segLenM = haversineMeters(a[1], a[0], b[1], b[0]);
-
-    const ax = (a[0] - lon) * metersPerDegLon;
-    const ay = (a[1] - lat) * metersPerDegLat;
-    const bx = (b[0] - lon) * metersPerDegLon;
-    const by = (b[1] - lat) * metersPerDegLat;
-
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
-
-    let t = 0;
-    if (lenSq > 1e-9) {
-      // Proyección del origen (0,0) sobre el segmento AB
-      t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
-    }
-
-    const projLon = a[0] + t * (b[0] - a[0]);
-    const projLat = a[1] + t * (b[1] - a[1]);
-    const perpDistM = haversineMeters(lat, lon, projLat, projLon);
-
-    if (perpDistM < bestDistM) {
-      bestDistM = perpDistM;
-      bestLat = projLat;
-      bestLon = projLon;
-      bestAlongM = cumulativeBeforeSeg + t * segLenM;
-      bestSegIdx = i;
-      bestBearing = bearingDegrees(a[1], a[0], b[1], b[0]);
-    }
-
-    cumulativeBeforeSeg += segLenM;
-    totalLengthM += segLenM;
-  }
-
-  const progressRatio =
-    totalLengthM > 0 ? Math.max(0, Math.min(1, bestAlongM / totalLengthM)) : 0;
-
-  return {
-    snappedLat: bestLat,
-    snappedLon: bestLon,
-    perpendicularDistanceM: Math.round(bestDistM * 100) / 100,
-    distanceAlongRouteM: Math.round(bestAlongM * 1000) / 1000,
-    totalLengthM: Math.round(totalLengthM * 1000) / 1000,
-    progressRatio,
-    segmentIndex: bestSegIdx,
-    segmentBearingDeg: bestBearing,
-  };
+  const indexed = getIndexedPolyline(coordinates);
+  return indexed.snapPoint(lat, lon);
 }
 
 export interface PolylineSamplePoint {
@@ -301,6 +239,91 @@ export class IndexedPolyline {
     }
 
     this.totalLengthM = acc;
+  }
+
+  /**
+   * Proyección ortogonal rápida O(N) sin llamadas trigonométricas por segmento sobre Float64Array,
+   * evaluando Haversine exacto únicamente sobre el punto proyectado ganador.
+   */
+  public snapPoint(lat: number, lon: number): SnapToRouteResult {
+    const n = this.count;
+    if (n <= 1) {
+      const pLon = this.lons[0]!;
+      const pLat = this.lats[0]!;
+      return {
+        snappedLat: pLat,
+        snappedLon: pLon,
+        perpendicularDistanceM: Math.round(haversineMeters(lat, lon, pLat, pLon) * 100) / 100,
+        distanceAlongRouteM: 0,
+        totalLengthM: 0,
+        progressRatio: 0,
+        segmentIndex: 0,
+        segmentBearingDeg: 0,
+      };
+    }
+
+    const cosLat = Math.cos(lat * DEG_TO_RAD);
+    const metersPerDegLat = 111_132.92;
+    const metersPerDegLon = 111_412.84 * cosLat;
+
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    let bestSegIdx = 0;
+    let bestT = 0;
+
+    let ax = (this.lons[0]! - lon) * metersPerDegLon;
+    let ay = (this.lats[0]! - lat) * metersPerDegLat;
+
+    for (let i = 0; i < n - 1; i++) {
+      const bx = (this.lons[i + 1]! - lon) * metersPerDegLon;
+      const by = (this.lats[i + 1]! - lat) * metersPerDegLat;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+
+      let t = 0;
+      if (lenSq > 1e-9) {
+        const rawT = -(ax * dx + ay * dy) / lenSq;
+        t = rawT <= 0 ? 0 : rawT >= 1 ? 1 : rawT;
+      }
+
+      const px = ax + t * dx;
+      const py = ay + t * dy;
+      const dSq = px * px + py * py;
+
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSegIdx = i;
+        bestT = t;
+      }
+
+      ax = bx;
+      ay = by;
+    }
+
+    const lonA = this.lons[bestSegIdx]!;
+    const latA = this.lats[bestSegIdx]!;
+    const lonB = this.lons[bestSegIdx + 1]!;
+    const latB = this.lats[bestSegIdx + 1]!;
+
+    const bestLon = lonA + bestT * (lonB - lonA);
+    const bestLat = latA + bestT * (latB - latA);
+    const bestDistM = haversineMeters(lat, lon, bestLat, bestLon);
+    const segStartM = this.cumDistM[bestSegIdx]!;
+    const segLenM = this.cumDistM[bestSegIdx + 1]! - segStartM;
+    const bestAlongM = segStartM + bestT * segLenM;
+    const progressRatio =
+      this.totalLengthM > 0 ? Math.max(0, Math.min(1, bestAlongM / this.totalLengthM)) : 0;
+
+    return {
+      snappedLat: bestLat,
+      snappedLon: bestLon,
+      perpendicularDistanceM: Math.round(bestDistM * 100) / 100,
+      distanceAlongRouteM: Math.round(bestAlongM * 1000) / 1000,
+      totalLengthM: Math.round(this.totalLengthM * 1000) / 1000,
+      progressRatio,
+      segmentIndex: bestSegIdx,
+      segmentBearingDeg: this.segBearingsDeg[bestSegIdx] ?? 0,
+    };
   }
 
   /**

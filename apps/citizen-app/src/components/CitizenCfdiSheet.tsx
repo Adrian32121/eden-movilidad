@@ -190,17 +190,17 @@ export function CitizenCfdiSheet({ apiBase, walletId, onNotify }: CitizenCfdiShe
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="glass-nested civic-transition flex min-h-[48px] w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-xs font-extrabold"
+        className="glass-nested civic-transition flex min-h-[46px] w-full cursor-pointer items-center justify-between px-3.5 py-2.5 text-left text-xs font-extrabold"
       >
         <span className="flex items-center gap-2">
-          <Receipt size={18} style={{ color: 'var(--accent-eden)' }} />
-          Facturar recargas electrónicas (CFDI 4.0 SAT)
+          <Receipt size={17} style={{ color: 'var(--accent-eden)' }} />
+          Facturar CFDI 4.0
         </span>
         <span
           className="rounded-full px-2.5 py-0.5 font-mono-tabular text-[11px]"
           style={{ backgroundColor: 'var(--accent-eden-soft)', color: 'var(--accent-eden)' }}
         >
-          XML oficial
+          XML SAT
         </span>
       </button>
 
@@ -209,11 +209,10 @@ export function CitizenCfdiSheet({ apiBase, walletId, onNotify }: CitizenCfdiShe
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Facturación CFDI 4.0 de Movilidad"
+            aria-label="Facturación CFDI 4.0"
             className="pointer-events-auto fixed inset-0 z-[90] flex items-end justify-center p-3 sm:items-center"
             style={{
-              backgroundColor: 'rgba(11, 18, 28, 0.48)',
-              backdropFilter: 'blur(10px)',
+              backgroundColor: 'rgba(4, 8, 16, 0.18)',
             }}
           >
           <div className="glass-sheet civic-scroll flex max-h-[86vh] w-full max-w-lg flex-col gap-3.5 overflow-y-auto rounded-[28px] p-5">

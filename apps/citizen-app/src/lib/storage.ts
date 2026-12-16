@@ -73,7 +73,7 @@ export function loadThemeMode(): CivicThemeMode {
   } catch {
     // ignore
   }
-  return 'solar';
+  return 'night';
 }
 
 export function saveThemeMode(mode: CivicThemeMode): void {

@@ -6,7 +6,9 @@ import {
   createEdenFleet3dCustomLayer,
   type EdenFleet3dLayerController,
   enableSubtle3dBuildings,
+  enhanceLuminousMapUnderGlass,
   ensureAerialMexicableLayers,
+  ensureLuminousRouteGlowLayer,
 } from '@eden/ui-3d-fleet';
 
 const STYLE_DARK =
@@ -81,7 +83,9 @@ export function DriverMap(props: DriverMapProps) {
       });
     }
 
+    enhanceLuminousMapUnderGlass(map, isDark);
     enableSubtle3dBuildings(map, isDark);
+    ensureLuminousRouteGlowLayer(map, 'driver-routes-glow', 'driver-routes-src');
 
     if (!map.getLayer('driver-routes-casing')) {
       map.addLayer({
