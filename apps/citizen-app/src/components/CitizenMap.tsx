@@ -10,7 +10,9 @@ import {
   createEdenFleet3dCustomLayer,
   type EdenFleet3dLayerController,
   enableSubtle3dBuildings,
+  enhanceLuminousMapUnderGlass,
   ensureAerialMexicableLayers,
+  ensureLuminousRouteGlowLayer,
   humanizeSignalFreshness,
 } from '@eden/ui-3d-fleet';
 import { computeEffectiveFreshness, formatAgeSeconds } from '../lib/formatters.ts';
@@ -106,8 +108,10 @@ export function CitizenMap(props: CitizenMapProps) {
       }
     }
 
-    // Edificios 3D translúcidos suaves para contexto espacial estilo DiDi (zoom >= 14.6)
+    // Arterias luminosas y edificios 3D translúcidos bajo el vidrio óptico
+    enhanceLuminousMapUnderGlass(map, isNight);
     enableSubtle3dBuildings(map, isNight);
+    ensureLuminousRouteGlowLayer(map, 'cit-routes-glow', 'cit-routes-src');
 
     // 1. Red de líneas terrestres sobre calles reales OSRM (excluye teleférico aéreo)
     if (!map.getLayer('cit-routes-casing')) {

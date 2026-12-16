@@ -46,7 +46,6 @@ import {
   EDOMEX_ROUTES_CATALOG,
   EDOMEX_SEED_VEHICLES,
   REGION_LABELS,
-  TRANSIT_MODE_LABELS,
 } from './lib/operatorPresets.ts';
 import {
   appendPointToDiskOutbox,
@@ -712,21 +711,24 @@ export function App() {
         />
       </div>
 
-      {/* CÁPSULA SUPERIOR FLOTANTE DE VIDRIO AHUMADO DE CABINA */}
+      {/* BARRA SUPERIOR ÚNICA DE VIDRIO TRANSLÚCIDO */}
       <header className="pointer-events-none fixed inset-x-3 top-3 z-30 flex flex-col items-center gap-2">
-        <div className="cabin-panel pointer-events-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2.5 rounded-[24px] px-4 py-2.5">
-          <div className="flex items-center gap-3">
+        <div className="cabin-panel pointer-events-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 rounded-[22px] px-3.5 py-2">
+          <div className="flex items-center gap-2.5">
             <div
-              className="flex h-10 w-10 items-center justify-center rounded-2xl font-bold text-white shadow-sm"
-              style={{ backgroundColor: 'var(--accent-eden)' }}
+              className="flex h-9 w-9 items-center justify-center rounded-xl font-bold text-white"
+              style={{
+                background: 'linear-gradient(135deg, #14b89a 0%, #0284c7 100%)',
+                boxShadow: '0 0 16px rgba(20, 184, 154, 0.42)',
+              }}
             >
-              <NavigationArrow size={20} weight="fill" />
+              <NavigationArrow size={18} weight="fill" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-extrabold tracking-tight">CABINA OPERADOR EDOMEX</span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-extrabold tracking-tight">CABINA EDOMEX</span>
                 <span
-                  className="rounded-full px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold"
+                  className="rounded-full px-2 py-0.5 font-mono-tabular text-[10.5px] font-bold"
                   style={{
                     backgroundColor: activeShift
                       ? 'var(--accent-eden-soft)'
@@ -734,23 +736,21 @@ export function App() {
                     color: activeShift ? 'var(--accent-eden)' : 'var(--ink-secondary)',
                   }}
                 >
-                  {activeShift ? 'En servicio · GPS activo' : 'Fuera de turno · GPS apagado'}
+                  {activeShift ? '● GPS Activo' : '○ Fuera de turno'}
                 </span>
               </div>
-              <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                {user?.fullName ?? activePreset.operator.fullName} ·{' '}
+              <div className="text-[11.5px]" style={{ color: 'var(--ink-secondary)' }}>
                 {FLEET_VISUAL_KIND_LABELS[selectedVisualKind]}{' '}
                 <strong className="font-mono-tabular">{selectedVehicle?.economicNumber}</strong>
               </div>
             </div>
           </div>
 
-          {/* Controles rápidos flotantes: Operador, Seguir 3D, Offline Store-and-Forward y Tema */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {!activeShift && (
               <select
-                aria-label="Cambiar operador de cabina"
-                className="cabin-elevated rounded-xl px-2.5 py-1.5 text-xs font-semibold"
+                aria-label="Cambiar operador"
+                className="cabin-input px-2.5 py-1.5 text-xs font-semibold"
                 value={activePreset.presetKey}
                 onChange={(e) => {
                   const found = CABIN_OPERATOR_PRESETS.find((p) => p.presetKey === e.target.value);
@@ -759,7 +759,7 @@ export function App() {
               >
                 {CABIN_OPERATOR_PRESETS.map((p) => (
                   <option key={p.presetKey} value={p.presetKey}>
-                    {p.quickLabel} ({p.regionLabel})
+                    {p.quickLabel}
                   </option>
                 ))}
               </select>
@@ -768,21 +768,21 @@ export function App() {
             <button
               type="button"
               onClick={() => setFollowCabin((f) => !f)}
-              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold"
               style={{
                 backgroundColor: followCabin ? 'var(--accent-eden-soft)' : 'var(--surface-elevated)',
                 color: followCabin ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                border: `1px solid ${followCabin ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+                border: `1px solid ${followCabin ? 'var(--glass-border-active)' : 'var(--border-subtle)'}`,
               }}
             >
-              <Compass size={16} weight={followCabin ? 'fill' : 'regular'} />
-              {followCabin ? 'Cámara 3D Activa' : 'Cámara Libre'}
+              <Compass size={15} weight={followCabin ? 'fill' : 'regular'} />
+              3D
             </button>
 
             <button
               type="button"
               onClick={() => setSimulateOffline((v) => !v)}
-              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+              className="cabin-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold"
               style={{
                 backgroundColor: simulateOffline
                   ? 'var(--status-warning-soft)'
@@ -791,33 +791,30 @@ export function App() {
                 border: `1px solid ${simulateOffline ? 'var(--status-warning)' : 'var(--border-strong)'}`,
               }}
             >
-              {simulateOffline ? <CloudSlash size={16} /> : <CloudArrowUp size={16} />}
-              {simulateOffline
-                ? `Sin Red · Cola (${outboxDepth})`
-                : `En Línea · -${bwStats.savedPercentage}% datos`}
+              {simulateOffline ? <CloudSlash size={15} /> : <CloudArrowUp size={15} />}
+              {simulateOffline ? `Cola (${outboxDepth})` : `-${bwStats.savedPercentage}% datos`}
             </button>
 
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
-              aria-label="Alternar modo nocturno o solar de cabina"
+              aria-label="Tema"
             >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
           </div>
         </div>
 
-        {/* Aviso discreto flotante */}
         {(errorBanner || statusBanner || sosDiscreteAck) && (
           <div
-            className="cabin-panel pointer-events-auto flex w-full max-w-3xl items-center justify-between rounded-2xl px-4 py-2 text-xs font-semibold"
+            className="cabin-panel pointer-events-auto flex w-full max-w-2xl items-center justify-between rounded-2xl px-3.5 py-1.5 text-xs font-semibold"
             style={{
-              borderColor: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
+              borderColor: errorBanner ? 'var(--status-critical)' : 'var(--glass-border-active)',
               color: errorBanner ? 'var(--status-critical)' : 'var(--accent-eden)',
             }}
           >
-            <span>{errorBanner ?? sosDiscreteAck ?? statusBanner}</span>
+            <span className="truncate">{errorBanner ?? sosDiscreteAck ?? statusBanner}</span>
             <button
               type="button"
               className="ml-3 cursor-pointer border-0 bg-transparent text-xs font-bold"
@@ -828,25 +825,21 @@ export function App() {
                 setSosDiscreteAck(null);
               }}
             >
-              Entendido
+              OK
             </button>
           </div>
         )}
       </header>
 
-      {/* PANEL FLOTANTE DE CABINA: HUD CERO DISTRACCIÓN EN MARCHA O SHEET COLAPSABLE EN PARADA */}
-      <aside className="cabin-panel cabin-scroll pointer-events-auto fixed bottom-3 left-3 right-3 z-20 flex max-h-[54vh] flex-col overflow-y-auto rounded-[26px] p-4 md:top-24 md:right-auto md:bottom-4 md:max-h-[calc(100vh-7rem)] md:w-[405px]">
+      {/* BENTO GLASS DE CABINA: HUD < 1S EN MARCHA O PREPARACIÓN MINIMALISTA */}
+      <aside className="cabin-panel cabin-scroll pointer-events-auto fixed bottom-3 left-3 right-3 z-20 flex h-fit max-h-[54vh] flex-col overflow-y-auto rounded-[26px] p-3.5 md:top-20 md:right-auto md:bottom-auto md:max-h-[calc(100vh-6rem)] md:w-[380px]">
         {isMovingInService && activeShift ? (
-          /* ================================================================
-             HUD DE CONDUCCIÓN CERO DISTRACCIÓN (UNIDADES EN MOVIMIENTO > 5 KM/H)
-             Métricas Hero 48px Outfit + Controles táctiles >= 60px
-             ================================================================ */
-          <div className="flex flex-1 flex-col justify-between gap-3.5">
-            <div className="cabin-elevated rounded-2xl p-4">
+          <div className="flex flex-col gap-3">
+            <div className="cabin-elevated rounded-2xl p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span
-                    className="rounded-lg px-2.5 py-1 font-mono-tabular text-sm font-extrabold text-white"
+                    className="rounded-lg px-2 py-0.5 font-mono-tabular text-xs font-extrabold text-white"
                     style={{ backgroundColor: `#${activeShift.routeColorHex}` }}
                   >
                     {activeShift.routeCode}
@@ -858,7 +851,7 @@ export function App() {
                   />
                 </div>
                 <span
-                  className="rounded-full px-2.5 py-1 font-mono-tabular text-[11px] font-bold"
+                  className="rounded-full px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold"
                   style={{
                     backgroundColor: driverPos?.isOffRoute
                       ? 'var(--status-critical-soft)'
@@ -869,70 +862,61 @@ export function App() {
                   }}
                 >
                   {driverPos?.isOffRoute
-                    ? `Desvío vial (${Math.round(guidance?.offRouteDistanceM ?? 180)} m)`
-                    : 'En corredor autorizado'}
+                    ? `● Desvío ${Math.round(guidance?.offRouteDistanceM ?? 180)}m`
+                    : '● En corredor'}
                 </span>
               </div>
 
-              <div className="mt-4 flex items-end justify-between gap-3">
+              <div className="mt-3 flex items-end justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: 'var(--ink-secondary)' }}>
-                    Próxima parada oficial
+                  <div className="text-[10.5px] font-bold uppercase" style={{ color: 'var(--ink-secondary)' }}>
+                    Próxima parada
                   </div>
-                  <div className="mt-0.5 truncate text-lg font-extrabold leading-tight">
+                  <div className="truncate text-base font-extrabold">
                     {guidance?.nextStop?.name ?? activeShift.headsign}
                   </div>
                   {guidance?.etaNextStopSeconds !== null && guidance?.etaNextStopSeconds !== undefined && (
-                    <div className="mt-1 text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
-                      Llegada estimada en {Math.max(1, Math.round(guidance.etaNextStopSeconds / 60))} min ·{' '}
-                      {guidance.distanceToNextStopM} m
+                    <div className="font-mono-tabular text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
+                      {Math.max(1, Math.round(guidance.etaNextStopSeconds / 60))} min · {guidance.distanceToNextStopM} m
                     </div>
                   )}
                 </div>
 
                 <div className="text-right">
-                  <div className="font-display-hero text-[48px]">
+                  <div className="font-display-hero text-[50px]">
                     {Math.round(driverPos?.speedKmh ?? 0)}
                   </div>
-                  <div className="font-mono-tabular text-[11px] font-semibold" style={{ color: 'var(--ink-secondary)' }}>
-                    km/h reales
+                  <div className="font-mono-tabular text-[10.5px] font-semibold" style={{ color: 'var(--ink-secondary)' }}>
+                    km/h
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Estado humanizado de ahorro energético y cola Store-and-Forward */}
-            <div className="cabin-elevated flex items-center justify-between rounded-2xl px-3.5 py-3 text-xs">
-              <div className="flex items-center gap-2.5">
-                <BatteryCharging size={20} style={{ color: 'var(--accent-eden)' }} />
-                <div>
-                  <div className="font-bold">{humanizeMotionProfileState(motionProfile.state)}</div>
-                  <div style={{ color: 'var(--ink-secondary)' }}>{motionProfile.powerDetail}</div>
-                </div>
-              </div>
-              <div className="text-right font-mono-tabular">
-                <div className="font-bold">Cola: {outboxDepth}</div>
-                <div style={{ color: 'var(--accent-eden)' }}>
-                  {(bwStats.savedBytes / 1024).toFixed(1)} KB ahorrados
-                </div>
-              </div>
+            <div className="cabin-elevated flex items-center justify-between rounded-2xl px-3 py-2 text-xs">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <BatteryCharging size={17} style={{ color: 'var(--accent-eden)' }} />
+                {humanizeMotionProfileState(motionProfile.state)}
+              </span>
+              <span className="font-mono-tabular font-bold" style={{ color: 'var(--accent-eden)' }}>
+                -{(bwStats.savedBytes / 1024).toFixed(1)} KB
+              </span>
             </div>
 
-            {/* Botonera gigante de cabina (>= 60px) */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setIsPausedAtStop(true)}
-                className="cabin-btn cabin-drive-btn cabin-elevated flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 text-sm font-bold"
+                className="cabin-btn cabin-drive-btn cabin-elevated flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-bold"
               >
-                <Pause size={20} weight="fill" />
-                Detener en Parada
+                <Pause size={18} weight="fill" />
+                Parada
               </button>
 
               <button
                 type="button"
                 onClick={() => setSimulateDeviation((d) => !d)}
-                className="cabin-btn cabin-drive-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 text-xs font-bold"
+                className="cabin-btn cabin-drive-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-bold"
                 style={{
                   backgroundColor: simulateDeviation
                     ? 'var(--status-warning-soft)'
@@ -941,177 +925,152 @@ export function App() {
                   border: '1px solid var(--border-strong)',
                 }}
               >
-                <Warning size={18} />
-                {simulateDeviation ? 'Volver a Ruta' : 'Probar Desvío'}
+                <Warning size={17} />
+                {simulateDeviation ? 'En Ruta' : 'Desvío'}
               </button>
 
-              {/* Botón SOS Discreto Silencioso */}
               <button
                 type="button"
                 onClick={handleDiscreteCabinSos}
-                className="cabin-btn cabin-drive-btn col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold"
+                className="cabin-btn cabin-drive-btn col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-xs font-extrabold"
                 style={{
                   backgroundColor: 'var(--status-critical-soft)',
                   color: 'var(--status-critical)',
                   border: '1px solid var(--status-critical)',
                 }}
               >
-                <ShieldWarning size={22} weight="fill" />
-                SOS DISCRETO SILENCIOSO (PRIORIDAD C5)
+                <ShieldWarning size={20} weight="fill" />
+                SOS SILENCIOSO PRIORITARIO
               </button>
 
               <button
                 type="button"
                 onClick={handleEndShift}
-                className="cabin-btn cabin-drive-btn cabin-elevated col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold"
+                className="cabin-btn cabin-drive-btn cabin-elevated col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-xs font-bold"
               >
-                <Stop size={18} weight="fill" />
-                Finalizar Jornada y Apagar GPS
+                <Stop size={16} weight="fill" />
+                Cerrar Turno y Apagar GPS
               </button>
             </div>
           </div>
         ) : (
-          /* ================================================================
-             MODO UNIDAD DETENIDA / PREPARACIÓN DE SERVICIO CON DIVULGACIÓN PROGRESIVA
-             ================================================================ */
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <VehicleStudioRender
                   kind={selectedVisualKind}
                   accentHex={selectedRoute ? `#${selectedRoute.colorHex}` : '#14B89A'}
-                  size="md"
+                  size="sm"
                 />
                 <div>
-                  <div className="text-xs font-bold tracking-wide uppercase" style={{ color: 'var(--ink-secondary)' }}>
-                    {activeShift ? 'Unidad detenida en parada' : 'Preparación de servicio'}
-                  </div>
-                  <div className="text-sm font-extrabold">
+                  <div className="text-xs font-extrabold">
                     {FLEET_VISUAL_KIND_LABELS[selectedVisualKind]} · {selectedVehicle?.economicNumber}
                   </div>
+                  {selectedRoute && (
+                    <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                      {selectedRoute.code} · ${selectedRoute.fareMxn.toFixed(2)} MXN
+                    </div>
+                  )}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setCabinSheetExpanded((v) => !v)}
                 className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
-                aria-label={cabinSheetExpanded ? 'Contraer panel de cabina' : 'Expandir panel de cabina'}
+                aria-label={cabinSheetExpanded ? 'Contraer' : 'Expandir'}
               >
-                {cabinSheetExpanded ? <CaretDown size={16} /> : <CaretUp size={16} />}
+                {cabinSheetExpanded ? <CaretDown size={15} /> : <CaretUp size={15} />}
               </button>
             </div>
 
-            {/* Tarjeta de Apertura o Reanudación de Servicio */}
-            <div className="cabin-elevated flex flex-col gap-2.5 rounded-2xl p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold" style={{ color: 'var(--ink-secondary)' }}>
-                  Corredor asignado
-                </span>
-                {selectedRoute && (
-                  <span
-                    className="rounded-lg px-2 py-0.5 font-mono-tabular text-xs font-bold text-white"
-                    style={{ backgroundColor: `#${selectedRoute.colorHex}` }}
-                  >
-                    {selectedRoute.code} · ${selectedRoute.fareMxn.toFixed(2)} MXN
-                  </span>
-                )}
-              </div>
-
+            <div className="cabin-elevated flex flex-col gap-2 rounded-2xl p-2.5">
               {!activeShift ? (
                 <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        Unidad Vinculada
-                      </label>
-                      <select
-                        className="cabin-panel w-full rounded-xl px-2 py-2 text-xs font-semibold"
-                        value={selectedVehicleId}
-                        onChange={(e) => setSelectedVehicleId(e.target.value)}
-                      >
-                        {vehicles.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.economicNumber} ({v.licensePlate})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                        Origen de Señal GPS
-                      </label>
-                      <select
-                        className="cabin-panel w-full rounded-xl px-2 py-2 text-xs font-semibold"
-                        value={gpsSource}
-                        onChange={(e) =>
-                          setGpsSource(
-                            e.target.value as 'CONTROLLED_ROUTE_TEST' | 'HARDWARE_GNSS',
-                          )
-                        }
-                      >
-                        <option value="CONTROLLED_ROUTE_TEST">Recorrido sobre Corredor Vial</option>
-                        <option value="HARDWARE_GNSS">Antena GPS Física del Dispositivo</option>
-                      </select>
-                    </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      aria-label="Unidad vinculada"
+                      className="cabin-input w-full px-2.5 py-2 text-xs font-semibold"
+                      value={selectedVehicleId}
+                      onChange={(e) => setSelectedVehicleId(e.target.value)}
+                    >
+                      {vehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.economicNumber} · {v.licensePlate}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Señal GPS"
+                      className="cabin-input w-full px-2.5 py-2 text-xs font-semibold"
+                      value={gpsSource}
+                      onChange={(e) =>
+                        setGpsSource(
+                          e.target.value as 'CONTROLLED_ROUTE_TEST' | 'HARDWARE_GNSS',
+                        )
+                      }
+                    >
+                      <option value="CONTROLLED_ROUTE_TEST">Corredor OSRM</option>
+                      <option value="HARDWARE_GNSS">Antena GNSS</option>
+                    </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setDirectionId(0)}
-                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold"
+                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1 text-xs font-bold"
                       style={{
                         backgroundColor:
-                          directionId === 0 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
+                          directionId === 0 ? 'var(--accent-eden-soft)' : 'var(--surface-elevated)',
                         color: directionId === 0 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                        border: `1px solid ${directionId === 0 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+                        border: `1px solid ${directionId === 0 ? 'var(--glass-border-active)' : 'var(--border-subtle)'}`,
                       }}
                     >
-                      Sentido Ida
+                      Ida
                     </button>
                     <button
                       type="button"
                       onClick={() => setDirectionId(1)}
-                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1.5 text-xs font-bold"
+                      className="cabin-btn cursor-pointer rounded-xl px-2 py-1 text-xs font-bold"
                       style={{
                         backgroundColor:
-                          directionId === 1 ? 'var(--accent-eden-soft)' : 'var(--surface-panel)',
+                          directionId === 1 ? 'var(--accent-eden-soft)' : 'var(--surface-elevated)',
                         color: directionId === 1 ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                        border: `1px solid ${directionId === 1 ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
+                        border: `1px solid ${directionId === 1 ? 'var(--glass-border-active)' : 'var(--border-subtle)'}`,
                       }}
                     >
-                      Sentido Vuelta
+                      Vuelta
                     </button>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleStartShift}
-                    className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-extrabold text-white"
+                    className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    <Play size={18} weight="fill" />
-                    Iniciar Servicio en {selectedRoute?.code ?? 'Línea'}
+                    <Play size={17} weight="fill" />
+                    Iniciar Turno · {selectedRoute?.code ?? 'Línea'}
                   </button>
                 </>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setIsPausedAtStop(false)}
-                    className="cabin-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold text-white"
+                    className="cabin-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    <Play size={16} weight="fill" />
-                    Reanudar Marcha
+                    <Play size={15} weight="fill" />
+                    Reanudar
                   </button>
                   <button
                     type="button"
                     onClick={handleEndShift}
-                    className="cabin-btn cabin-panel flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold"
+                    className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-bold"
                   >
-                    <SignOut size={16} />
-                    Cerrar Jornada
+                    <SignOut size={15} />
+                    Cerrar Turno
                   </button>
                 </div>
               )}
@@ -1119,14 +1078,13 @@ export function App() {
 
             {cabinSheetExpanded && (
               <>
-                {/* Pestañas disponibles con unidad detenida */}
-                <div className="grid grid-cols-4 gap-1.5">
+                <div role="tablist" aria-label="Secciones de cabina" className="glass-tablist">
                   {(
                     [
                       { id: 'routes', label: 'Líneas', icon: Path },
-                      { id: 'validator', label: 'Cobro QR', icon: QrCode },
-                      { id: 'trust', label: 'Aclarar', icon: Gavel },
-                      { id: 'telemetry', label: 'Ahorro', icon: Lightning },
+                      { id: 'validator', label: 'QR / NFC', icon: QrCode },
+                      { id: 'trust', label: 'Casos', icon: Gavel },
+                      { id: 'telemetry', label: 'Datos', icon: Lightning },
                     ] as const
                   ).map((t) => {
                     const Icon = t.icon;
@@ -1135,72 +1093,46 @@ export function App() {
                       <button
                         key={t.id}
                         type="button"
+                        role="tab"
+                        aria-selected={active}
                         onClick={() => setActiveTab(t.id)}
-                        className="cabin-btn flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-bold"
-                        style={{
-                          backgroundColor: active
-                            ? 'var(--accent-eden-soft)'
-                            : 'var(--surface-elevated)',
-                          color: active ? 'var(--accent-eden)' : 'var(--ink-secondary)',
-                          border: `1px solid ${active ? 'var(--accent-eden)' : 'var(--border-subtle)'}`,
-                        }}
+                        className="glass-tab"
                       >
-                        <Icon size={16} />
+                        <Icon size={14} />
                         {t.label}
                       </button>
                     );
                   })}
                 </div>
 
-                {/* TAB 1: CATÁLOGO VISUAL DE LÍNEAS EDOMEX PARA EL CONDUCTOR */}
                 {activeTab === 'routes' && (
                   <div className="flex flex-col gap-2">
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setCatalogScope('ALL_EDOMEX')}
-                        className="flex-1 cursor-pointer rounded-xl py-1.5 text-xs font-bold"
-                        style={{
-                          backgroundColor:
-                            catalogScope === 'ALL_EDOMEX'
-                              ? 'var(--accent-eden)'
-                              : 'var(--surface-elevated)',
-                          color: catalogScope === 'ALL_EDOMEX' ? '#fff' : 'var(--ink-secondary)',
-                        }}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        aria-label="Alcance"
+                        className="cabin-input px-2.5 py-1.5 text-xs"
+                        value={catalogScope}
+                        onChange={(e) => setCatalogScope(e.target.value as 'ALL_EDOMEX' | 'CONCESSION')}
                       >
-                        Todo Edomex ({routes.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCatalogScope('CONCESSION')}
-                        className="flex-1 cursor-pointer rounded-xl py-1.5 text-xs font-bold"
-                        style={{
-                          backgroundColor:
-                            catalogScope === 'CONCESSION'
-                              ? 'var(--accent-eden)'
-                              : 'var(--surface-elevated)',
-                          color: catalogScope === 'CONCESSION' ? '#fff' : 'var(--ink-secondary)',
-                        }}
+                        <option value="ALL_EDOMEX">Todo Edomex ({routes.length})</option>
+                        <option value="CONCESSION">Mi Empresa</option>
+                      </select>
+                      <select
+                        aria-label="Región"
+                        className="cabin-input px-2.5 py-1.5 text-xs"
+                        value={regionFilter}
+                        onChange={(e) => setRegionFilter(e.target.value)}
                       >
-                        Mi Concesionaria
-                      </button>
+                        <option value="ALL">6 Regiones</option>
+                        {Object.entries(REGION_LABELS).map(([code, name]) => (
+                          <option key={code} value={code}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
-                    <select
-                      aria-label="Filtrar líneas por región"
-                      className="cabin-elevated rounded-xl px-2.5 py-2 text-xs"
-                      value={regionFilter}
-                      onChange={(e) => setRegionFilter(e.target.value)}
-                    >
-                      <option value="ALL">Todas las 6 Macro-Regiones Edomex</option>
-                      {Object.entries(REGION_LABELS).map(([code, name]) => (
-                        <option key={code} value={code}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex max-h-[34vh] flex-col gap-1.5 overflow-y-auto pr-0.5">
                       {displayedRoutes.map((r) => {
                         const isSel = r.id === selectedRouteId;
                         const v =
@@ -1210,35 +1142,29 @@ export function App() {
                             key={r.id}
                             type="button"
                             onClick={() => setSelectedRouteId(r.id)}
-                            className="cabin-elevated flex cursor-pointer flex-col gap-1 rounded-2xl p-3 text-left"
+                            className="cabin-elevated flex cursor-pointer items-center justify-between gap-2 rounded-2xl p-2.5 text-left"
                             style={{
                               borderColor: isSel ? `#${r.colorHex}` : 'var(--border-subtle)',
-                              borderWidth: isSel ? '2px' : '1px',
+                              borderWidth: isSel ? '1.5px' : '1px',
                             }}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
                                 <span
-                                  className="rounded-md px-2 py-0.5 font-mono-tabular text-xs font-extrabold text-white"
+                                  className="rounded px-1.5 py-0.5 font-mono-tabular text-[11px] font-extrabold text-white"
                                   style={{ backgroundColor: `#${r.colorHex}` }}
                                 >
                                   {r.code}
                                 </span>
                                 <span className="truncate text-xs font-bold">{r.shortName}</span>
                               </div>
-                              <span className="font-mono-tabular text-xs font-bold">
-                                ${r.fareMxn.toFixed(2)}
-                              </span>
+                              <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                                {v.stops.length} paradas · {(v.totalLengthM / 1000).toFixed(1)} km
+                              </div>
                             </div>
-                            <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                              {TRANSIT_MODE_LABELS[r.mode]} · {v.headsign}
-                            </div>
-                            <div className="flex items-center justify-between font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                              <span>
-                                {v.stops.length} paradas · {(v.totalLengthM / 1000).toFixed(1)} km OSRM
-                              </span>
-                              <span>{r.operatingHours}</span>
-                            </div>
+                            <span className="shrink-0 font-mono-tabular text-xs font-bold">
+                              ${r.fareMxn.toFixed(2)}
+                            </span>
                           </button>
                         );
                       })}
@@ -1246,83 +1172,67 @@ export function App() {
                   </div>
                 )}
 
-                {/* TAB 2: VALIDADOR DE PASAJE QR ED25519 Y TARJETA NFC A BORDO */}
                 {activeTab === 'validator' && (
-                  <div className="cabin-elevated flex flex-col gap-2.5 rounded-2xl p-3">
-                    <div className="text-xs font-bold">
-                      Validador de Abordaje QR Dinámico Ed25519 / NFC
-                    </div>
-                    <p className="m-0 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                      Pegue el código <span className="font-mono-tabular">EDENQR1.*</span> generado en la
-                      App Ciudadana o valide con tarjeta sin contacto. Opera con antifraude incluso en tramos sin red.
-                    </p>
+                  <div className="cabin-elevated flex flex-col gap-2 rounded-2xl p-3">
                     <input
-                      className="cabin-panel rounded-xl px-2.5 py-2 font-mono-tabular text-xs"
-                      placeholder="Pegar cadena EDENQR1..."
+                      aria-label="Código QR EDENQR1"
+                      className="cabin-input px-3 py-2 font-mono-tabular text-xs"
+                      placeholder="Código EDENQR1..."
                       value={qrInput}
                       onChange={(e) => setQrInput(e.target.value)}
                     />
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleValidateFare('QR_DYNAMIC')}
                         className="cabin-btn cursor-pointer rounded-xl px-3 py-2 text-xs font-extrabold text-white"
                         style={{ backgroundColor: 'var(--accent-eden)' }}
                       >
-                        Validar Pase QR
+                        Validar QR
                       </button>
                       <button
                         type="button"
                         onClick={() => handleValidateFare('NFC_CARD')}
-                        className="cabin-btn cabin-panel cursor-pointer rounded-xl px-3 py-2 text-xs font-bold"
+                        className="cabin-btn cabin-elevated cursor-pointer rounded-xl px-3 py-2 text-xs font-bold"
                       >
-                        Tarjeta NFC Movimex
+                        Tarjeta NFC
                       </button>
                     </div>
                     {pendingOfflineFaresCount > 0 && (
-                      <div className="font-mono-tabular text-xs" style={{ color: 'var(--status-warning)' }}>
-                        Cobros sin red pendientes de conciliar: {pendingOfflineFaresCount}
+                      <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--status-warning)' }}>
+                        En cola sin red: {pendingOfflineFaresCount}
                       </div>
                     )}
                     {lastFareReceipt && (
                       <div
-                        className="rounded-xl p-2.5 text-xs font-semibold"
+                        className="rounded-xl p-2 text-xs font-semibold"
                         style={{
                           backgroundColor: 'var(--accent-eden-soft)',
                           color: 'var(--accent-eden)',
                         }}
                       >
-                        <CheckCircle size={15} className="mr-1 inline" />
+                        <CheckCircle size={14} className="mr-1 inline" />
                         {lastFareReceipt}
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* TAB 3: TRUST & SAFETY — DERECHO DE ACLARACIÓN Y APELACIÓN DEL CONDUCTOR */}
                 {activeTab === 'trust' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="cabin-elevated rounded-2xl p-3 text-xs">
-                      <div className="font-bold">Protección Laboral Trust & Safety</div>
-                      <div className="mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-                        Prohibidas las sanciones automáticas. Todo reporte garantiza identidad protegida
-                        y derecho de aclaración/apelación ante un revisor humano.
-                      </div>
-                    </div>
-
+                  <div className="flex flex-col gap-2">
                     {driverTrustCases.length === 0 ? (
-                      <div className="cabin-elevated rounded-2xl p-3 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                        No existen reportes ciudadanos asociados a su gafete ({activePreset.operator.badgeCode}).
+                      <div className="cabin-elevated rounded-2xl p-3 text-center text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                        Sin reportes activos ({activePreset.operator.badgeCode}).
                       </div>
                     ) : (
                       driverTrustCases.map((tc) => (
-                        <div key={tc.id} className="cabin-elevated flex flex-col gap-2 rounded-2xl p-3 text-xs">
+                        <div key={tc.id} className="cabin-elevated flex flex-col gap-2 rounded-2xl p-2.5 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="font-mono-tabular font-bold">
                               {tc.folio} · {tc.routeCode}
                             </span>
                             <span
-                              className="rounded-full px-2 py-0.5 font-bold"
+                              className="rounded-full px-2 py-0.5 text-[11px] font-bold"
                               style={{
                                 backgroundColor: 'var(--accent-eden-soft)',
                                 color: 'var(--accent-eden)',
@@ -1331,95 +1241,76 @@ export function App() {
                               {humanizeTrustStatus(tc.status)}
                             </span>
                           </div>
-                          <div>{tc.description}</div>
-                          <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                            Folio ciudadano: {tc.reporterAnonymizedRef} · Sanción automática: Prohibida
-                          </div>
+                          <div className="text-[11.5px]">{tc.description}</div>
                           <textarea
                             rows={2}
-                            className="cabin-panel rounded-xl p-2 text-xs"
-                            placeholder="Escriba su aclaración u observaciones con unidad detenida..."
+                            className="cabin-input p-2 text-xs"
+                            placeholder="Aclaración del operador..."
                             value={clarificationText}
                             onChange={(e) => setClarificationText(e.target.value)}
                           />
-                          <label className="flex items-center gap-2 text-xs">
-                            <input
-                              type="checkbox"
-                              checked={isAppealCheck}
-                              onChange={(e) => setIsAppealCheck(e.target.checked)}
-                            />
-                            Solicitar apelación formal ante supervisión
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => handleSubmitClarification(tc.id)}
-                            className="cabin-btn cursor-pointer rounded-xl px-3 py-2 text-xs font-bold text-white"
-                            style={{ backgroundColor: 'var(--accent-eden)' }}
-                          >
-                            Enviar Aclaración del Operador
-                          </button>
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-1.5 text-[11px]">
+                              <input
+                                type="checkbox"
+                                checked={isAppealCheck}
+                                onChange={(e) => setIsAppealCheck(e.target.checked)}
+                              />
+                              Apelación
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleSubmitClarification(tc.id)}
+                              className="cabin-btn cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold text-white"
+                              style={{ backgroundColor: 'var(--accent-eden)' }}
+                            >
+                              Enviar
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
                   </div>
                 )}
 
-                {/* TAB 4: MÉTRICAS DE AHORRO DE DATOS (~72%), ENERGÍA E HISTORIAL */}
                 {activeTab === 'telemetry' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="cabin-elevated grid grid-cols-2 gap-3 rounded-2xl p-3.5 text-xs">
+                  <div className="flex flex-col gap-2">
+                    <div className="cabin-elevated grid grid-cols-2 gap-2.5 rounded-2xl p-3 text-xs">
                       <div>
-                        <div style={{ color: 'var(--ink-secondary)' }}>Ahorro Protocolo Compacto</div>
-                        <div className="font-display-hero mt-1 text-[38px]" style={{ color: 'var(--accent-eden)' }}>
+                        <div style={{ color: 'var(--ink-secondary)' }}>Ahorro Móvil</div>
+                        <div className="font-display-hero mt-0.5 text-[34px]" style={{ color: 'var(--accent-eden)' }}>
                           {bwStats.savedPercentage}%
                         </div>
                       </div>
                       <div>
-                        <div style={{ color: 'var(--ink-secondary)' }}>Datos Móviles Ahorrados</div>
-                        <div className="font-display-hero mt-1 text-[34px]">
+                        <div style={{ color: 'var(--ink-secondary)' }}>Datos Ahorrados</div>
+                        <div className="font-display-hero mt-0.5 text-[30px]">
                           {(bwStats.savedBytes / 1024).toFixed(1)}
                           <span className="ml-1 text-xs font-semibold">KB</span>
                         </div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--ink-secondary)' }}>Coordenadas Enviadas</div>
-                        <div className="font-mono-tabular font-bold">{bwStats.totalPointsSent}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--ink-secondary)' }}>Cola Store-and-Forward</div>
-                        <div className="font-mono-tabular font-bold">{outboxDepth} pts</div>
                       </div>
                     </div>
 
                     <button
                       type="button"
                       onClick={handleDiscreteCabinSos}
-                      className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-extrabold"
+                      className="cabin-btn flex cursor-pointer items-center justify-center gap-2 rounded-2xl px-3 py-2 text-xs font-extrabold"
                       style={{
                         backgroundColor: 'var(--status-critical-soft)',
                         color: 'var(--status-critical)',
                         border: '1px solid var(--status-critical)',
                       }}
                     >
-                      <ShieldWarning size={18} weight="fill" />
-                      Probar Botón SOS Discreto Silencioso
+                      <ShieldWarning size={17} weight="fill" />
+                      SOS Silencioso
                     </button>
 
                     {shiftHistory.length > 0 && (
-                      <div className="cabin-elevated flex flex-col gap-1.5 rounded-2xl p-3 text-xs">
-                        <div className="font-bold">Historial Reciente de Jornadas</div>
-                        {shiftHistory.slice(0, 4).map((h) => (
-                          <div
-                            key={h.shiftId}
-                            className="flex items-center justify-between border-t pt-1.5"
-                            style={{ borderColor: 'var(--border-subtle)' }}
-                          >
-                            <span>
-                              <strong>{h.routeCode}</strong> · {h.vehicleEconomic}
-                            </span>
-                            <span className="font-mono-tabular">
-                              {h.pointsSent} pts · -{h.kbSaved} KB
-                            </span>
+                      <div className="cabin-elevated flex flex-col gap-1 rounded-2xl p-2.5 text-[11px]">
+                        {shiftHistory.slice(0, 3).map((h) => (
+                          <div key={h.shiftId} className="flex items-center justify-between">
+                            <strong>{h.routeCode} · {h.vehicleEconomic}</strong>
+                            <span className="font-mono-tabular">-{h.kbSaved} KB</span>
                           </div>
                         ))}
                       </div>

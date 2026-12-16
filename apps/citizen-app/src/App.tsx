@@ -1142,39 +1142,39 @@ export function App() {
         </div>
       )}
 
-      {/* LÁMINA FLOTANTE RETRÁCTIL DE VIDRIO ÓPTICO (1 sola tarea primaria a la vez — ISO 9241) */}
+      {/* LÁMINA BENTO DE VIDRIO TRANSLÚCIDO (COMPACTA, CON INPUTS ESMERILADOS Y -60% TEXTO) */}
       {sheetOpen && (
         <aside
-          aria-label="Panel contextual de movilidad"
-          className="glass-sheet civic-scroll fixed right-3 bottom-22 left-3 z-20 flex max-h-[52vh] flex-col overflow-y-auto rounded-[28px] p-4 md:top-36 md:right-auto md:bottom-24 md:left-4 md:max-h-none md:w-[415px]"
+          aria-label="Panel ciudadano"
+          className="glass-sheet civic-scroll fixed right-3 bottom-22 left-3 z-20 flex h-fit max-h-[52vh] flex-col overflow-y-auto rounded-[26px] p-3.5 md:top-34 md:right-auto md:bottom-auto md:left-4 md:max-h-[calc(100vh-14.5rem)] md:w-[395px]"
         >
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="m-0 text-lg font-extrabold">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="m-0 text-base font-extrabold">
               {tab === 'planner'
-                ? 'Planificar viaje'
+                ? 'Viajar'
                 : tab === 'routes'
-                  ? 'Corredores y llegadas'
+                  ? 'Líneas y llegadas'
                   : tab === 'wallet'
-                    ? 'Pasaje digital QR'
-                    : 'Seguridad y respaldo'}
+                    ? 'Pase QR y saldo'
+                    : 'Seguridad'}
             </h2>
             <button
               type="button"
               onClick={() => setSheetOpen(false)}
-              aria-label="Minimizar panel para ver el mapa 3D completo"
-              className="glass-nested flex min-h-[40px] min-w-[40px] cursor-pointer items-center justify-center"
+              aria-label="Ocultar panel"
+              className="glass-nested flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center"
             >
-              <CaretDown size={18} />
+              <CaretDown size={16} />
             </button>
           </div>
 
-          {/* TAREA 1: PLANIFICADOR ORIGEN - DESTINO */}
+          {/* TAREA 1: PLANIFICADOR CON SELECTORES DE CRISTAL TRANSLÚCIDO */}
           {tab === 'planner' && (
-            <div className="flex flex-col gap-3">
-              <div className="glass-nested flex flex-col gap-2.5 p-3.5">
+            <div className="flex flex-col gap-2.5">
+              <div className="glass-nested flex flex-col gap-2 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold" style={{ color: 'var(--accent-eden)' }}>
-                    Origen y destino sobre calles reales
+                    Origen y destino
                   </span>
                   <button
                     type="button"
@@ -1184,32 +1184,32 @@ export function App() {
                       setDestination(prevOrig);
                       void executeTripPlan(destination, prevOrig, requireAccessible);
                     }}
-                    className="glass-pill flex min-h-[36px] cursor-pointer items-center gap-1 px-3 text-[11px] font-bold"
+                    className="glass-pill flex min-h-[32px] cursor-pointer items-center gap-1 px-2.5 text-[11px] font-bold"
                   >
-                    <ArrowsDownUp size={13} />
+                    <ArrowsDownUp size={12} />
                     Invertir
                   </button>
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-xs font-semibold">
+                  <div className="flex items-center justify-between text-[11.5px] font-semibold">
                     <label htmlFor="cit-origin-select" className="truncate">
-                      Desde: <strong>{origin.label}</strong>
+                      <strong>{origin.label}</strong>
                     </label>
                     <button
                       type="button"
                       onClick={() =>
                         setMapClickMode((m) => (m === 'SET_ORIGIN' ? 'NONE' : 'SET_ORIGIN'))
                       }
-                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold underline"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold underline"
                       style={{ color: 'var(--accent-eden)' }}
                     >
-                      {mapClickMode === 'SET_ORIGIN' ? 'Toque el mapa...' : 'Marcar en mapa'}
+                      {mapClickMode === 'SET_ORIGIN' ? 'Toque mapa...' : 'Mapa'}
                     </button>
                   </div>
                   <select
                     id="cit-origin-select"
-                    className="civic-panel min-h-[44px] rounded-xl px-3 text-xs font-medium"
+                    className="civic-input min-h-[40px] px-3 text-xs font-medium"
                     value=""
                     onChange={(e) => {
                       const opt = placeOptions.find((p) => p.id === e.target.value);
@@ -1225,19 +1225,19 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">Cambiar punto de partida...</option>
+                    <option value="">Elegir origen...</option>
                     {placeOptions.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.label} — {p.sublabel}
+                        {p.label}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-xs font-semibold">
+                  <div className="flex items-center justify-between text-[11.5px] font-semibold">
                     <label htmlFor="cit-dest-select" className="truncate">
-                      Hasta: <strong>{destination.label}</strong>
+                      <strong>{destination.label}</strong>
                     </label>
                     <button
                       type="button"
@@ -1246,15 +1246,15 @@ export function App() {
                           m === 'SET_DESTINATION' ? 'NONE' : 'SET_DESTINATION',
                         )
                       }
-                      className="cursor-pointer border-0 bg-transparent p-0 text-xs font-bold underline"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-bold underline"
                       style={{ color: 'var(--status-critical)' }}
                     >
-                      {mapClickMode === 'SET_DESTINATION' ? 'Toque el mapa...' : 'Marcar en mapa'}
+                      {mapClickMode === 'SET_DESTINATION' ? 'Toque mapa...' : 'Mapa'}
                     </button>
                   </div>
                   <select
                     id="cit-dest-select"
-                    className="civic-panel min-h-[44px] rounded-xl px-3 text-xs font-medium"
+                    className="civic-input min-h-[40px] px-3 text-xs font-medium"
                     value=""
                     onChange={(e) => {
                       const opt = placeOptions.find((p) => p.id === e.target.value);
@@ -1270,17 +1270,17 @@ export function App() {
                       }
                     }}
                   >
-                    <option value="">Cambiar destino...</option>
+                    <option value="">Elegir destino...</option>
                     {placeOptions.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.label} — {p.sublabel}
+                        {p.label}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <label className="flex min-h-[44px] cursor-pointer items-center gap-1.5 text-xs font-semibold">
+                <div className="flex items-center justify-between pt-0.5">
+                  <label className="flex min-h-[38px] cursor-pointer items-center gap-1.5 text-xs font-semibold">
                     <input
                       type="checkbox"
                       checked={requireAccessible}
@@ -1289,23 +1289,22 @@ export function App() {
                         void executeTripPlan(origin, destination, e.target.checked);
                       }}
                     />
-                    <Wheelchair size={16} />
-                    Acceso universal
+                    <Wheelchair size={15} />
+                    Accesible
                   </label>
 
                   <button
                     type="button"
                     onClick={() => executeTripPlan(origin, destination, requireAccessible)}
-                    className="min-h-[44px] cursor-pointer rounded-full border-0 px-5 text-xs font-extrabold text-white"
+                    className="min-h-[38px] cursor-pointer rounded-full border-0 px-4 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    Buscar opciones
+                    Calcular ruta
                   </button>
                 </div>
               </div>
 
-              {/* Viajes rápidos en cápsulas */}
-              <div className="civic-scroll flex gap-1.5 overflow-x-auto pb-1">
+              <div className="civic-scroll flex gap-1.5 overflow-x-auto pb-0.5">
                 {PRESET_JOURNEYS.map((pj) => (
                   <button
                     key={pj.id}
@@ -1315,26 +1314,25 @@ export function App() {
                       setDestination(pj.destination);
                       void executeTripPlan(pj.origin, pj.destination, requireAccessible);
                     }}
-                    className="glass-nested shrink-0 cursor-pointer px-3 py-2 text-[11px] font-semibold"
+                    className="glass-nested shrink-0 cursor-pointer px-2.5 py-1.5 text-[11px] font-semibold"
                   >
                     {pj.title}
                   </button>
                 ))}
               </div>
 
-              {/* Tarjeta destacada de unidad 3D más cercana con render 3/4 */}
               {nearestLiveVehicleInfo && (
                 <button
                   type="button"
                   onClick={() => setFollowedVehicleId(nearestLiveVehicleInfo.v.vehicleId)}
-                  className="glass-nested civic-transition flex w-full cursor-pointer items-center justify-between gap-3 p-3.5 text-left"
+                  className="glass-nested civic-transition flex w-full cursor-pointer items-center justify-between gap-2.5 p-3 text-left"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: 'var(--accent-eden)' }}>
-                      <Crosshair size={14} />
-                      Unidad 3D más cercana a tu origen
+                    <div className="flex items-center gap-1 text-[11px] font-bold" style={{ color: 'var(--accent-eden)' }}>
+                      <Crosshair size={13} />
+                      Unidad 3D cercana · {formatDistanceMeters(nearestLiveVehicleInfo.distM)}
                     </div>
-                    <div className="mt-0.5 truncate text-sm font-extrabold">
+                    <div className="mt-0.5 truncate text-xs font-extrabold">
                       {
                         FLEET_VISUAL_KIND_LABELS[
                           resolveFleetVisualKind(
@@ -1345,9 +1343,6 @@ export function App() {
                       }{' '}
                       · {nearestLiveVehicleInfo.v.routeCode}
                     </div>
-                    <div className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--ink-secondary)' }}>
-                      A {formatDistanceMeters(nearestLiveVehicleInfo.distM)} · Toca para seguir en 3D
-                    </div>
                   </div>
                   <VehicleStudioRender
                     kind={resolveFleetVisualKind(
@@ -1355,7 +1350,7 @@ export function App() {
                       nearestLiveVehicleInfo.v.mode,
                     )}
                     accentHex={nearestLiveVehicleInfo.v.routeColorHex}
-                    size="md"
+                    size="sm"
                   />
                 </button>
               )}
@@ -1722,24 +1717,21 @@ export function App() {
                     Recargar ${topupAmountPesos}
                   </button>
                 </div>
-                <div className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                  Protección PCI-DSS: recargas tokenizadas sin almacenar números de tarjeta ni códigos de seguridad.
-                </div>
               </div>
 
-              <div className="glass-nested flex flex-col items-center gap-2.5 p-4">
+              <div className="glass-nested flex flex-col items-center gap-2 p-3.5">
                 <div className="flex w-full items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-extrabold">
-                    <QrCode size={18} style={{ color: 'var(--accent-eden)' }} />
-                    Pase dinámico firmado Ed25519
+                    <QrCode size={17} style={{ color: 'var(--accent-eden)' }} />
+                    Pase QR Ed25519
                   </span>
                   <button
                     type="button"
                     onClick={handleIssueDynamicQr}
-                    className="min-h-[40px] cursor-pointer rounded-full border-0 px-4 text-xs font-extrabold text-white"
+                    className="min-h-[36px] cursor-pointer rounded-full border-0 px-3.5 text-xs font-extrabold text-white"
                     style={{ backgroundColor: 'var(--accent-eden)' }}
                   >
-                    Generar pase QR
+                    Generar QR
                   </button>
                 </div>
 
@@ -1879,27 +1871,24 @@ export function App() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold" style={{ color: 'var(--status-critical)' }}>
-                    Emergencia física prioritaria
+                    SOS Prioritario · No sustituye al 911
                   </span>
                   <a
                     href="tel:911"
-                    className="flex min-h-[38px] items-center gap-1 rounded-full px-3 text-xs font-extrabold text-white no-underline"
+                    className="flex min-h-[34px] items-center gap-1 rounded-full px-3 text-xs font-extrabold text-white no-underline"
                     style={{ backgroundColor: 'var(--status-critical)' }}
                   >
-                    <Phone size={14} weight="fill" />
-                    Llamar 911
+                    <Phone size={13} weight="fill" />
+                    911
                   </a>
                 </div>
-                <p className="m-0 text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
-                  Envío inmediato al Centro de Monitoreo sin filtros bloqueantes ni inicio de sesión. No sustituye al 911 ni promete despacho policial automático.
-                </p>
                 <button
                   type="button"
                   onClick={handleTriggerPassengerSos}
-                  className="min-h-[48px] cursor-pointer rounded-2xl border-0 text-sm font-extrabold text-white"
+                  className="min-h-[46px] cursor-pointer rounded-2xl border-0 text-xs font-extrabold text-white"
                   style={{ backgroundColor: 'var(--status-critical)' }}
                 >
-                  Enviar alerta SOS silenciosa
+                  Enviar SOS Silencioso
                 </button>
                 {sosHistory[0] && (
                   <div className="text-[11px]">
