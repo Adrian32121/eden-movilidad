@@ -8,8 +8,8 @@ import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { EdomexLuminousMapCanvas } from './components/EdomexLuminousMapCanvas.tsx';
 import { MobileVehicleRender } from './components/MobileVehicleRender.tsx';
 import {
   OpticalGlassButton,
@@ -139,36 +139,6 @@ const MOBILE_CORRIDORS: readonly MobileCorridorPreset[] = [
       { latitude: 19.2764, longitude: -99.6312 },
       { latitude: 19.2564, longitude: -99.6048 },
     ],
-  },
-];
-
-/**
- * Estilo nocturno con arterias luminosas cálidas/cian para que el mapa desenfocado
- * brille con riqueza a través de cada tarjeta y cuadro de texto BlurView.
- */
-const LUMINOUS_NIGHT_MAP_STYLE = [
-  { elementType: 'geometry', stylers: [{ color: '#050811' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#94a3b8' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#050811' }] },
-  {
-    featureType: 'road.highway',
-    elementType: 'geometry',
-    stylers: [{ color: '#855a1a' }],
-  },
-  {
-    featureType: 'road.arterial',
-    elementType: 'geometry',
-    stylers: [{ color: '#1e3a5f' }],
-  },
-  {
-    featureType: 'road.local',
-    elementType: 'geometry',
-    stylers: [{ color: '#132036' }],
-  },
-  {
-    featureType: 'water',
-    elementType: 'geometry',
-    stylers: [{ color: '#081426' }],
   },
 ];
 
@@ -377,42 +347,19 @@ export default function MobileRootApp() {
     return <View style={styles.loadingCanvas} />;
   }
 
-  const center = corridor.stops[0]!;
-
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar style="light" />
 
         {/* LIENZO DE MAPA LUMINOSO A PANTALLA COMPLETA (100% DETRÁS DEL VIDRIO) */}
-        <MapView
-          style={StyleSheet.absoluteFill}
-          customMapStyle={LUMINOUS_NIGHT_MAP_STYLE}
-          initialRegion={{
-            latitude: center.latitude,
-            longitude: center.longitude,
-            latitudeDelta: 0.11,
-            longitudeDelta: 0.11,
-          }}
-        >
-          <Polyline
-            coordinates={[...corridor.polyline]}
-            strokeColor="rgba(45, 212, 191, 0.28)"
-            strokeWidth={11}
-          />
-          <Polyline
-            coordinates={[...corridor.polyline]}
-            strokeColor={corridor.colorHex}
-            strokeWidth={4.5}
-          />
-          {corridor.stops.map((st) => (
-            <Marker
-              key={st.stopId}
-              coordinate={{ latitude: st.latitude, longitude: st.longitude }}
-              title={st.name}
-            />
-          ))}
-        </MapView>
+        <EdomexLuminousMapCanvas
+          corridorCode={corridor.code}
+          colorHex={corridor.colorHex}
+          polyline={corridor.polyline}
+          stops={corridor.stops}
+          shiftActive={Boolean(shiftId)}
+        />
 
         <SafeAreaView style={styles.overlayShell} pointerEvents="box-none">
           {/* BARRA SUPERIOR ÚNICA DE VIDRIO ÓPTICO */}

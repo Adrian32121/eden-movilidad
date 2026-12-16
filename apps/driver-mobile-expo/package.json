@@ -23,10 +23,9 @@
     "expo-secure-store": "~14.2.3",
     "expo-sqlite": "~15.2.10",
     "expo-status-bar": "~2.2.3",
-    "expo-task-manager": "~12.0.6",
+    "expo-task-manager": "~13.1.6",
     "react": "19.0.0",
-    "react-native": "0.79.2",
-    "react-native-maps": "1.20.1",
+    "react-native": "0.79.6",
     "react-native-safe-area-context": "5.4.0",
     "react-native-svg": "15.11.2"
   },

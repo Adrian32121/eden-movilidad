@@ -235,6 +235,7 @@ declare module 'react-native-svg' {
     width?: number | string;
     height?: number | string;
     viewBox?: string;
+    preserveAspectRatio?: string;
     style?: import('react-native').StyleProp<import('react-native').ViewStyle>;
     children?: import('react').ReactNode;
   }>;
@@ -247,6 +248,10 @@ declare module 'react-native-svg' {
   export const Ellipse: import('react').ComponentType<Record<string, unknown>>;
   export const Line: import('react').ComponentType<Record<string, unknown>>;
   export const Polygon: import('react').ComponentType<Record<string, unknown>>;
+  export const Polyline: import('react').ComponentType<Record<string, unknown>>;
+  export const Text: import('react').ComponentType<
+    Record<string, unknown> & { children?: import('react').ReactNode }
+  >;
   export const Defs: import('react').ComponentType<{ children?: import('react').ReactNode }>;
   export const LinearGradient: import('react').ComponentType<
     Record<string, unknown> & { children?: import('react').ReactNode }
