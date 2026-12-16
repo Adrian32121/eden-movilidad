@@ -76,6 +76,7 @@ import {
   humanizeMaintenanceType,
   humanizeOperatorStatus,
   humanizeOriginRole,
+  humanizeRedisPubSubMode,
   humanizeSignalFreshness,
   humanizeSosCategory,
   humanizeSosStatus,
@@ -85,6 +86,7 @@ import {
   humanizeUserRole,
   VehicleStudioRender,
 } from '@eden/ui-3d-fleet';
+import { CfdiFiscalPanel } from './components/CfdiFiscalPanel.tsx';
 import { ConsoleMap } from './components/ConsoleMap.tsx';
 import {
   MfaSecurityDialog,
@@ -162,6 +164,16 @@ interface InfrastructureStatusSummary {
   postgresEndpoint: string | null;
   rlsPolicyMode: string;
   mfaTotpEnabledInPlatform: boolean;
+  redisPubSub?: {
+    mode: string;
+    redisConnected: boolean;
+    endpoint: string | null;
+    instanceId: string;
+  };
+  cfdi40Pac?: {
+    version: string;
+    executionMode: string;
+  };
   pspGateways: {
     stripe: {
       apiVersion: string;
@@ -1414,71 +1426,6 @@ export function App() {
         )}
       </nav>
 
-      {/* CÁPSULA FLOTANTE DE FILTRO 3D POR MODALIDAD + PERSPECTIVA 3D + SEGUIMIENTO */}
-      <div className="eden-panel pointer-events-auto absolute top-0 right-0 z-20 flex max-w-[calc(100%-4rem)] flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-xs">
-        {(
-          [
-            { id: 'ALL', label: 'Toda la flota', kind: null },
-            { id: 'MEXIBUS', label: 'Mexibús', kind: 'MEXIBUS' },
-            { id: 'CAMION', label: 'Camiones', kind: 'CAMION' },
-            { id: 'MICROBUS', label: 'Microbuses', kind: 'MICROBUS' },
-            { id: 'COMBI', label: 'Combis', kind: 'COMBI' },
-          ] as const
-        ).map((pill) => {
-          const active = fleetKindFilter === pill.id;
-          return (
-            <button
-              key={pill.id}
-              type="button"
-              onClick={() => setFleetKindFilter(pill.id)}
-              className="flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
-              style={{
-                backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
-                color: active ? '#ffffff' : 'var(--ink-secondary)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              {pill.kind && <VehicleStudioRender kind={pill.kind} size="sm" />}
-              {pill.label}
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => setPitch3d((p) => !p)}
-          className="flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 font-mono-num text-[11px] font-bold"
-          style={{
-            backgroundColor: pitch3d ? 'var(--accent-eden-tint)' : 'var(--surface-elevated)',
-            color: pitch3d ? 'var(--accent-eden-ink)' : 'var(--ink-secondary)',
-            border: '1px solid var(--border-strong)',
-          }}
-        >
-          <Cube size={14} weight={pitch3d ? 'fill' : 'regular'} />
-          {pitch3d ? '3D Volumétrico' : 'Vista 2D'}
-        </button>
-
-        {selectedVehicle && (
-          <button
-            type="button"
-            onClick={() => setFollowSelectedVehicle((f) => !f)}
-            className="flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold"
-            style={{
-              backgroundColor: followSelectedVehicle
-                ? 'var(--accent-eden)'
-                : 'var(--surface-elevated)',
-              color: followSelectedVehicle ? '#ffffff' : 'var(--accent-eden-ink)',
-              border: '1px solid var(--accent-eden)',
-            }}
-          >
-            <Compass size={14} weight={followSelectedVehicle ? 'fill' : 'regular'} />
-            {followSelectedVehicle
-              ? `Siguiendo ${FLEET_VISUAL_KIND_LABELS[resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)]} ${selectedVehicle.economicNumber}`
-              : `Seguir ${selectedVehicle.economicNumber} a 60 FPS`}
-          </button>
-        )}
-      </div>
-
       {/* PANEL OPERATIVO CONTEXTUAL FLOTANTE COLAPSABLE */}
       {drawerOpen && (
         <aside className="eden-panel pointer-events-auto z-20 flex h-full w-[calc(100vw-5.75rem)] max-w-[420px] shrink-0 flex-col overflow-y-auto rounded-[26px] p-4">
@@ -2630,7 +2577,8 @@ export function App() {
                     </span>
                   </div>
                   <div className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Política SQL: <span className="font-mono-num">{infraStatus.rlsPolicyMode}</span> · Stripe{' '}
+                    Aislamiento estricto por fila (RLS) ·{' '}
+                    {humanizeRedisPubSubMode(infraStatus.redisPubSub?.mode ?? 'IN_MEMORY_FALLBACK')} · Stripe{' '}
                     <span className="font-mono-num">{infraStatus.pspGateways.stripe.apiVersion}</span> · Conekta{' '}
                     <span className="font-mono-num">{infraStatus.pspGateways.conekta.apiVersion}</span>
                   </div>
@@ -2716,6 +2664,17 @@ export function App() {
                     </form>
                   )}
                 </div>
+              )}
+
+              {/* Facturación Electrónica Mexicana CFDI 4.0 (SAT Anexo 20) */}
+              {(user?.role === 'StateAuthority' || user?.role === 'ConcessionaireAdmin') && (
+                <CfdiFiscalPanel
+                  apiBase={API_BASE}
+                  token={token}
+                  organizationName={user?.organizationName ?? null}
+                  onNotify={(msg) => setStatusNotice(msg)}
+                  onError={(msg) => setErrorBanner(msg)}
+                />
               )}
 
               {/* Verificador de Auditoría Inmutable SHA-256 */}
@@ -2847,22 +2806,45 @@ export function App() {
                     className="eden-btn-secondary py-1 text-[11px]"
                     onClick={() => handleLoadGtfsRealtime('vehicle-positions')}
                   >
-                    Positions
+                    Posiciones
                   </button>
                   <button
                     type="button"
                     className="eden-btn-secondary py-1 text-[11px]"
                     onClick={() => handleLoadGtfsRealtime('trip-updates')}
                   >
-                    TripUpdates
+                    Arribos
                   </button>
                   <button
                     type="button"
                     className="eden-btn-secondary py-1 text-[11px]"
                     onClick={() => handleLoadGtfsRealtime('service-alerts')}
                   >
-                    Alerts
+                    Avisos
                   </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1 text-center text-[10px]">
+                  <a
+                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/vehicle-positions.pb`}
+                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                    download="vehicle-positions.pb"
+                  >
+                    .pb Binario
+                  </a>
+                  <a
+                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/trip-updates.pb`}
+                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                    download="trip-updates.pb"
+                  >
+                    .pb Binario
+                  </a>
+                  <a
+                    href={`${API_BASE}/api/v1/gtfs/edomex/realtime/service-alerts.pb`}
+                    className="eden-btn-secondary flex min-h-[30px] items-center justify-center py-0.5 font-mono-num no-underline"
+                    download="service-alerts.pb"
+                  >
+                    .pb Binario
+                  </a>
                 </div>
                 {gtfsPreview && (
                   <pre className="m-0 max-h-40 overflow-auto rounded bg-black/25 p-2 font-mono-num text-[10px]">
@@ -2874,6 +2856,73 @@ export function App() {
           )}
         </aside>
       )}
+
+      {/* CÁPSULA FLOTANTE DE FILTRO 3D POR MODALIDAD + PERSPECTIVA 3D + SEGUIMIENTO (EN COLUMNA DERECHA SIN SOLAPE) */}
+      <div className="pointer-events-none hidden min-w-0 flex-1 flex-col items-end sm:flex">
+        <div className="eden-panel pointer-events-auto z-20 flex max-w-full flex-wrap items-center justify-end gap-1.5 rounded-[22px] px-3 py-1.5 text-xs">
+          {(
+            [
+              { id: 'ALL', label: 'Toda la flota', kind: null },
+              { id: 'MEXIBUS', label: 'Mexibús', kind: 'MEXIBUS' },
+              { id: 'CAMION', label: 'Camiones', kind: 'CAMION' },
+              { id: 'MICROBUS', label: 'Microbuses', kind: 'MICROBUS' },
+              { id: 'COMBI', label: 'Combis', kind: 'COMBI' },
+            ] as const
+          ).map((pill) => {
+            const active = fleetKindFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setFleetKindFilter(pill.id)}
+                className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors"
+                style={{
+                  backgroundColor: active ? 'var(--accent-eden)' : 'var(--surface-elevated)',
+                  color: active ? '#ffffff' : 'var(--ink-secondary)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                {pill.kind && <VehicleStudioRender kind={pill.kind} size="sm" />}
+                {pill.label}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setPitch3d((p) => !p)}
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 font-mono-num text-[11px] font-bold whitespace-nowrap"
+            style={{
+              backgroundColor: pitch3d ? 'var(--accent-eden-tint)' : 'var(--surface-elevated)',
+              color: pitch3d ? 'var(--accent-eden-ink)' : 'var(--ink-secondary)',
+              border: '1px solid var(--border-strong)',
+            }}
+          >
+            <Cube size={14} weight={pitch3d ? 'fill' : 'regular'} />
+            {pitch3d ? '3D Volumétrico' : 'Vista 2D'}
+          </button>
+
+          {selectedVehicle && (
+            <button
+              type="button"
+              onClick={() => setFollowSelectedVehicle((f) => !f)}
+              className="flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold whitespace-nowrap"
+              style={{
+                backgroundColor: followSelectedVehicle
+                  ? 'var(--accent-eden)'
+                  : 'var(--surface-elevated)',
+                color: followSelectedVehicle ? '#ffffff' : 'var(--accent-eden-ink)',
+                border: '1px solid var(--accent-eden)',
+              }}
+            >
+              <Compass size={14} weight={followSelectedVehicle ? 'fill' : 'regular'} />
+              {followSelectedVehicle
+                ? `Siguiendo ${FLEET_VISUAL_KIND_LABELS[resolveFleetVisualKind(selectedVehicle.vehicleType, selectedVehicle.mode)]} ${selectedVehicle.economicNumber}`
+                : `Seguir ${selectedVehicle.economicNumber} a 60 FPS`}
+            </button>
+          )}
+        </div>
+      </div>
       </div>
       </div>
 

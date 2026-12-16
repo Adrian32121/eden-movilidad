@@ -58,6 +58,7 @@ import {
   humanizeSosStatus,
   VehicleStudioRender,
 } from '@eden/ui-3d-fleet';
+import { CitizenCfdiSheet } from './components/CitizenCfdiSheet.tsx';
 import { CitizenMap } from './components/CitizenMap.tsx';
 import { playArrivalChime } from './lib/audioAlert.ts';
 import {
@@ -1778,6 +1779,12 @@ export function App() {
                   </>
                 )}
               </div>
+
+              <CitizenCfdiSheet
+                apiBase={API_BASE}
+                walletId={PUBLIC_DEMO_WALLET_ID}
+                onNotify={(msg) => setBanner(msg)}
+              />
 
               {walletTxs.length > 0 && (
                 <div className="glass-nested flex flex-col gap-2 p-3.5 text-xs">

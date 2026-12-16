@@ -54,6 +54,8 @@ import {
 } from '@eden/geo-engine';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { AvlHardwareIngestor } from './avl-ingestor.ts';
+import { Cfdi40InvoicingEngine } from './cfdi-invoicing.ts';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   Ed25519SecurityProvider,
@@ -68,6 +70,11 @@ import {
 } from './crypto-auth.ts';
 import { COMMERCIAL_PLANS, DEMO_PROFILES, EdenDatabase } from './db.ts';
 import { ApiProblemError, registerErrorAndCompressionHooks } from './errors.ts';
+import {
+  encodeGtfsRtServiceAlertsProtobuf,
+  encodeGtfsRtTripUpdatesProtobuf,
+  encodeGtfsRtVehiclePositionsProtobuf,
+} from './gtfs-rt-protobuf.ts';
 import {
   buildOtpAuthUri,
   consumeRecoveryCodeHash,
@@ -84,6 +91,7 @@ import {
   StripeGatewayClient,
   type VerifiedPspWebhookFulfillment,
 } from './psp-gateways.ts';
+import { RedisPubSubAdapter } from './redis-pubsub-adapter.ts';
 import { TelemetryAndRealtimeEngine } from './telemetry-hub.ts';
 
 export interface BuildServerOptions {
@@ -91,8 +99,10 @@ export interface BuildServerOptions {
   enableCorridorTicker?: boolean;
   logger?: boolean;
   pgAdapter?: PostgresPostgisRlsAdapter | null;
+  redisPubSub?: RedisPubSubAdapter | null;
   stripeClient?: StripeGatewayClient;
   conektaClient?: ConektaGatewayClient;
+  cfdiEngine?: Cfdi40InvoicingEngine;
 }
 
 async function tryFetchOsrmStreetPolyline(
@@ -129,6 +139,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   engine: TelemetryAndRealtimeEngine;
   security: Ed25519SecurityProvider;
   pgAdapter: PostgresPostgisRlsAdapter | null;
+  redisPubSub: RedisPubSubAdapter | null;
+  avlIngestor: AvlHardwareIngestor;
+  cfdiEngine: Cfdi40InvoicingEngine;
   stripeClient: StripeGatewayClient;
   conektaClient: ConektaGatewayClient;
 }> {
@@ -139,14 +152,28 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   });
 
   registerErrorAndCompressionHooks(app);
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer' },
+    (_req, body, done) => {
+      done(null, body);
+    },
+  );
 
   const db = new EdenDatabase(opts.dbPath);
   const pgAdapter =
     opts.pgAdapter !== undefined ? opts.pgAdapter : PostgresPostgisRlsAdapter.fromEnvIfConfigured();
+  const redisPubSub =
+    opts.redisPubSub !== undefined ? opts.redisPubSub : RedisPubSubAdapter.createFromEnv();
+  if (redisPubSub) {
+    await redisPubSub.connectIfConfigured();
+  }
   const stripeClient = opts.stripeClient ?? new StripeGatewayClient();
   const conektaClient = opts.conektaClient ?? new ConektaGatewayClient();
   const security = new Ed25519SecurityProvider();
-  const engine = new TelemetryAndRealtimeEngine(db, security);
+  const engine = new TelemetryAndRealtimeEngine(db, security, redisPubSub);
+  const avlIngestor = new AvlHardwareIngestor(db, engine);
+  const cfdiEngine = opts.cfdiEngine ?? new Cfdi40InvoicingEngine(db);
   engine.attachWebSocketUpgrade(app.server);
 
   if (opts.enableCorridorTicker ?? true) {
@@ -155,6 +182,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
 
   app.addHook('onClose', async () => {
     engine.shutdown();
+    if (redisPubSub) {
+      await redisPubSub.close().catch(() => {});
+    }
     if (pgAdapter) {
       await pgAdapter.close().catch(() => {});
     }
@@ -204,6 +234,18 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       postgresEndpoint: pgAdapter?.connectionLabel ?? null,
       rlsPolicyMode: 'FORCE_ROW_LEVEL_SECURITY_NOBYPASSRLS',
       mfaTotpEnabledInPlatform: true,
+      redisPubSub: {
+        mode: redisPubSub?.mode ?? 'IN_MEMORY_FALLBACK',
+        redisConnected: redisPubSub?.isRedisConnected ?? false,
+        endpoint: redisPubSub?.endpointLabel ?? null,
+        instanceId: redisPubSub?.instanceId ?? 'local',
+        publishedMessagesTotal: redisPubSub?.publishedMessagesTotal ?? 0,
+        receivedRemoteMessagesTotal: redisPubSub?.receivedRemoteMessagesTotal ?? 0,
+      },
+      cfdi40Pac: {
+        version: '4.0',
+        executionMode: cfdiEngine.executionMode,
+      },
       pspGateways: {
         stripe: {
           apiVersion: STRIPE_API_VERSION,
@@ -1972,6 +2014,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       summary: { folio: record.folio, category: record.category, vehicleHiddenPublicly: Boolean(record.vehicleId) },
     });
 
+    engine.notifySosStateChanged(record.vehicleId, true, record);
+
     return reply.code(201).send({ sos: record });
   });
 
@@ -2055,7 +2099,133 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       summary: { folio: sos.folio, note: body.note ?? '' },
     });
 
+    engine.notifySosStateChanged(sos.vehicleId, sos.status !== 'RESOLVED', sos);
+
     return { sos };
+  });
+
+  // ==========================================================================
+  // 6.B HARDWARE GPS FÍSICO VEHICULAR AVL (TELTONIKA CODEC 8E & QUECLINK @TRACK)
+  // ==========================================================================
+
+  app.get('/api/v1/avl/devices', async (request) => {
+    const user = requireRole(request, security, [
+      'StateAuthority',
+      'ControlCenterOperator',
+      'ConcessionaireAdmin',
+      'FleetSupervisor',
+    ]);
+    const orgFilter =
+      user.role === 'ConcessionaireAdmin' || user.role === 'FleetSupervisor'
+        ? user.organizationId
+        : null;
+    return {
+      devices: avlIngestor.listDevices(orgFilter),
+    };
+  });
+
+  app.post('/api/v1/avl/devices', async (request, reply) => {
+    const actor = requireRole(request, security, ['StateAuthority', 'ConcessionaireAdmin']);
+    const body = z
+      .object({
+        imei: z.string().min(15).max(16),
+        vehicleId: z.string().min(2),
+        defaultRouteId: z.string().min(2),
+        vendor: z.enum(['TELTONIKA', 'QUECLINK']),
+        model: z.string().min(2).max(60).default('FMC130'),
+        customDeviceToken: z.string().min(12).max(128).optional(),
+      })
+      .parse(request.body);
+
+    if (actor.role === 'ConcessionaireAdmin') {
+      const vRow = db.sqlite
+        .prepare('SELECT organization_id FROM vehicles WHERE id = ?')
+        .get(body.vehicleId) as { organization_id: string } | undefined;
+      if (vRow && vRow.organization_id !== actor.organizationId) {
+        throw new ApiProblemError({
+          status: 403,
+          code: 'AVL_CROSS_TENANT_FORBIDDEN',
+          title: 'Aislamiento multiempresa en vinculación AVL',
+          detail: 'No puede vincular un rastreador AVL a una unidad perteneciente a otra concesionaria.',
+        });
+      }
+    }
+
+    const registered = avlIngestor.registerOrRotateDevice({
+      ...body,
+      actorUserId: actor.id,
+      actorRole: actor.role,
+    });
+    return reply.code(201).send(registered);
+  });
+
+  app.post('/api/v1/telemetry/avl/teltonika', async (request, reply) => {
+    const headerImei = request.headers['x-avl-imei'];
+    const headerToken = request.headers['x-avl-token'];
+    const resolvedHeaderToken = Array.isArray(headerToken) ? headerToken[0] : headerToken;
+
+    if (Buffer.isBuffer(request.body)) {
+      const imei = Array.isArray(headerImei) ? headerImei[0] : headerImei;
+      if (!imei) {
+        throw new ApiProblemError({
+          status: 400,
+          code: 'AVL_IMEI_HEADER_REQUIRED',
+          title: 'Encabezado X-AVL-IMEI requerido en modo binario',
+          detail: 'Envíe el IMEI de 15 dígitos en X-AVL-IMEI al transmitir tramas binarias directas.',
+        });
+      }
+      const result = avlIngestor.ingestTeltonikaPacket({
+        imei,
+        payload: request.body,
+        deviceToken: resolvedHeaderToken ?? null,
+      });
+      if (String(request.headers.accept ?? '').includes('application/octet-stream')) {
+        const ack = Buffer.from(result.teltonikaAckHex ?? '00000001', 'hex');
+        return reply.type('application/octet-stream').send(ack);
+      }
+      return { result };
+    }
+
+    const body = z
+      .object({
+        imei: z.string().min(14).max(18),
+        payloadHex: z.string().min(20),
+        deviceToken: z.string().optional(),
+      })
+      .parse(request.body);
+
+    const result = avlIngestor.ingestTeltonikaPacket({
+      imei: body.imei,
+      payload: body.payloadHex,
+      deviceToken: body.deviceToken ?? resolvedHeaderToken ?? null,
+    });
+    return { result };
+  });
+
+  app.post('/api/v1/telemetry/avl/queclink', async (request) => {
+    const headerToken = request.headers['x-avl-token'];
+    const resolvedHeaderToken = Array.isArray(headerToken) ? headerToken[0] : headerToken;
+
+    if (typeof request.body === 'string') {
+      const result = avlIngestor.ingestQueclinkFrame({
+        asciiFrame: request.body,
+        deviceToken: resolvedHeaderToken ?? null,
+      });
+      return { result };
+    }
+
+    const body = z
+      .object({
+        asciiFrame: z.string().min(20),
+        deviceToken: z.string().optional(),
+      })
+      .parse(request.body);
+
+    const result = avlIngestor.ingestQueclinkFrame({
+      asciiFrame: body.asciiFrame,
+      deviceToken: body.deviceToken ?? resolvedHeaderToken ?? null,
+    });
+    return { result };
   });
 
   app.post('/api/v1/trips/share', async (request, reply) => {
@@ -3169,6 +3339,109 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   });
 
   // ==========================================================================
+  // 8.C FACTURACIÓN ELECTRÓNICA MEXICANA CFDI 4.0 (SAT ANEXO 20) LIGADA AL LIBRO MAYOR
+  // ==========================================================================
+
+  app.get('/api/v1/billing/cfdi/catalogs', async (request) => {
+    const actor = resolveOptionalUser(request, security);
+    const { walletId } = z
+      .object({ walletId: z.string().optional() })
+      .parse(request.query ?? {});
+
+    const txRows = db.sqlite
+      .prepare('SELECT payload_json FROM ledger_transactions ORDER BY created_at DESC LIMIT 60')
+      .all() as Array<{ payload_json: string }>;
+    const stampedRows = db.sqlite
+      .prepare("SELECT ledger_tx_id, uuid_fiscal FROM cfdi_invoices WHERE status = 'STAMPED'")
+      .all() as Array<{ ledger_tx_id: string; uuid_fiscal: string }>;
+    const stampedByTx = new Map(stampedRows.map((r) => [r.ledger_tx_id, r.uuid_fiscal]));
+
+    const allSettled = txRows
+      .map((r) => JSON.parse(r.payload_json) as LedgerTransactionEntry)
+      .filter((t) => t.status === 'SETTLED' && t.txType !== 'FARE_REFUND');
+
+    const billableTransactions = allSettled
+      .filter((t) => {
+        if (walletId) {
+          return (
+            t.creditAccount.includes(`CITIZEN_WALLET:${walletId}`) ||
+            t.debitAccount.includes(`CITIZEN_WALLET:${walletId}`)
+          );
+        }
+        if (actor?.role === 'StateAuthority') return true;
+        if (actor?.role === 'ConcessionaireAdmin' || actor?.role === 'FleetSupervisor') {
+          return (
+            t.organizationId === actor.organizationId ||
+            (actor.organizationId !== null && t.creditAccount.includes(actor.organizationId))
+          );
+        }
+        return false;
+      })
+      .map((t) => ({
+        ...t,
+        alreadyStampedUuid: stampedByTx.get(t.id) ?? null,
+      }));
+
+    return {
+      ...cfdiEngine.getHumanizedCatalogs(),
+      billableTransactions,
+    };
+  });
+
+  app.get('/api/v1/billing/cfdi', async (request) => {
+    const actor = resolveOptionalUser(request, security);
+    const { walletId } = z
+      .object({ walletId: z.string().optional() })
+      .parse(request.query ?? {});
+
+    const invoices = cfdiEngine.listInvoicesForViewer({
+      actor,
+      walletId: walletId ?? null,
+    });
+    return { invoices };
+  });
+
+  app.post('/api/v1/billing/cfdi/stamp', async (request, reply) => {
+    const actor = resolveOptionalUser(request, security);
+    const body = z
+      .object({
+        ledgerTxId: z.string().min(4).max(80),
+        receptorRfc: z.string().min(12).max(13),
+        receptorNombre: z.string().min(3).max(254),
+        receptorRegimenFiscal: z.string().min(3).max(3),
+        receptorDomicilioFiscalCp: z.string().min(5).max(5),
+        usoCfdi: z.string().min(3).max(4),
+        formaPago: z.enum(['04', '28', '03']).optional(),
+        objetoImp: z.enum(['01', '02']).optional(),
+      })
+      .parse(request.body);
+
+    const result = await cfdiEngine.stampFromLedgerTransaction(body, actor);
+    return reply.code(result.duplicateAcked ? 200 : 201).send(result);
+  });
+
+  app.get('/api/v1/billing/cfdi/:invoiceId/xml', async (request, reply) => {
+    const actor = resolveOptionalUser(request, security);
+    const { invoiceId } = z.object({ invoiceId: z.string().min(4) }).parse(request.params);
+    const { walletId } = z
+      .object({ walletId: z.string().optional() })
+      .parse(request.query ?? {});
+
+    const inv = cfdiEngine.getInvoiceByIdForViewer({
+      invoiceId,
+      actor,
+      walletId: walletId ?? null,
+    });
+
+    reply.header('Content-Type', 'application/xml; charset=utf-8');
+    reply.header(
+      'Content-Disposition',
+      `attachment; filename="CFDI40_${inv.serie}_${inv.folio}_${inv.uuidFiscal}.xml"`,
+    );
+    return reply.send(inv.xmlContent);
+  });
+
+  // ==========================================================================
   // 9. INCIDENTES OPERATIVOS, ANALÍTICA, AUDITORÍA SHA-256 Y FEEDS GTFS / GTFS-RT
   // ==========================================================================
 
@@ -3486,18 +3759,44 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   });
 
-  app.get('/api/v1/gtfs/edomex/realtime/:feedType', async (request) => {
-    const { feedType } = z
+  app.get('/api/v1/gtfs/edomex/realtime/:rawFeedType', async (request, reply) => {
+    const { rawFeedType } = z
       .object({
-        feedType: z.enum(['vehicle-positions', 'trip-updates', 'service-alerts']),
+        rawFeedType: z.string().min(3).max(40),
       })
       .parse(request.params);
+    const query = z
+      .object({
+        format: z.string().optional(),
+      })
+      .parse(request.query ?? {});
+
+    const hasPbExtension = rawFeedType.endsWith('.pb');
+    const cleanFeed = hasPbExtension ? rawFeedType.slice(0, -3) : rawFeedType;
+    const feedType = z
+      .enum(['vehicle-positions', 'trip-updates', 'service-alerts'])
+      .parse(cleanFeed);
+
+    const acceptHeader = String(request.headers.accept ?? '').toLowerCase();
+    const wantsProtobuf =
+      hasPbExtension ||
+      query.format === 'pb' ||
+      query.format === 'protobuf' ||
+      acceptHeader.includes('application/x-protobuf') ||
+      acceptHeader.includes('application/protobuf') ||
+      acceptHeader.includes('application/octet-stream');
 
     const nowSec = Math.floor(Date.now() / 1000);
-    // filterLiveVehiclesForViewer(null) garantiza que ninguna unidad en emergencia SOS se publique
+    // Invariante 2: filterLiveVehiclesForViewer(null) garantiza que ninguna unidad con SOS activo se filtre en JSON ni en Protobuf
     const publicVehicles = engine.filterLiveVehiclesForViewer(null);
 
     if (feedType === 'vehicle-positions') {
+      if (wantsProtobuf) {
+        const pb = encodeGtfsRtVehiclePositionsProtobuf(publicVehicles, nowSec);
+        reply.header('Content-Type', 'application/x-protobuf');
+        reply.header('X-GTFS-Realtime-Version', '2.0');
+        return reply.send(pb);
+      }
       return {
         header: {
           gtfs_realtime_version: '2.0',
@@ -3527,6 +3826,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     }
 
     if (feedType === 'trip-updates') {
+      if (wantsProtobuf) {
+        const pb = encodeGtfsRtTripUpdatesProtobuf(publicVehicles, nowSec);
+        reply.header('Content-Type', 'application/x-protobuf');
+        reply.header('X-GTFS-Realtime-Version', '2.0');
+        return reply.send(pb);
+      }
       return {
         header: {
           gtfs_realtime_version: '2.0',
@@ -3562,6 +3867,13 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       .all() as Array<{ payload_json: string }>;
     const publicAlerts = incRows.map((r) => JSON.parse(r.payload_json) as Incident);
 
+    if (wantsProtobuf) {
+      const pb = encodeGtfsRtServiceAlertsProtobuf(publicAlerts, nowSec);
+      reply.header('Content-Type', 'application/x-protobuf');
+      reply.header('X-GTFS-Realtime-Version', '2.0');
+      return reply.send(pb);
+    }
+
     return {
       header: {
         gtfs_realtime_version: '2.0',
@@ -3579,5 +3891,16 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   });
 
-  return { app, db, engine, security, pgAdapter, stripeClient, conektaClient };
+  return {
+    app,
+    db,
+    engine,
+    security,
+    pgAdapter,
+    redisPubSub,
+    avlIngestor,
+    cfdiEngine,
+    stripeClient,
+    conektaClient,
+  };
 }
