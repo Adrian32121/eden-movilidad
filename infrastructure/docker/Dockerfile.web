@@ -17,6 +17,7 @@ COPY apps ./apps
 
 RUN npm ci --ignore-scripts && \
     npm rebuild esbuild && \
+    npm run build:packages && \
     npm run build --workspace=@eden/web-console && \
     npm run build --workspace=@eden/driver-app && \
     npm run build --workspace=@eden/citizen-app

@@ -8,6 +8,7 @@ import type {
   RejectedTelemetryPoint,
   Shift,
   SignalFreshness,
+  SosEmergencyRecord,
   TelemetryBatchRequest,
   TelemetryBatchResponse,
   TelemetryPointInput,
@@ -27,6 +28,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { type Ed25519SecurityProvider, isWithinHierarchy } from './crypto-auth.ts';
 import type { EdenDatabase } from './db.ts';
 import { ApiProblemError } from './errors.ts';
+import type { RedisPubSubAdapter } from './redis-pubsub-adapter.ts';
 
 interface PendingTelemetryRow {
   id: string;
@@ -83,10 +85,52 @@ export class TelemetryAndRealtimeEngine {
   private readonly idempotencyCache = new Map<string, TelemetryBatchResponse>();
   private readonly wss = new WebSocketServer({ noServer: true });
   private readonly clients = new Set<WsClientSession>();
+  public readonly pubSub: RedisPubSubAdapter | null;
+  private readonly remoteActiveSosVehicles = new Set<string>();
+  private unsubscribePubSub: (() => void) | null = null;
 
-  constructor(db: EdenDatabase, security: Ed25519SecurityProvider) {
+  constructor(
+    db: EdenDatabase,
+    security: Ed25519SecurityProvider,
+    pubSub: RedisPubSubAdapter | null = null,
+  ) {
     this.db = db;
     this.security = security;
+    this.pubSub = pubSub;
+
+    if (this.pubSub) {
+      this.unsubscribePubSub = this.pubSub.onMessage((msg) => {
+        if (msg.kind === 'VEHICLE_STATE_SYNC') {
+          if (msg.inActiveSos) {
+            this.remoteActiveSosVehicles.add(msg.vehicle.vehicleId);
+          }
+          const prev = this.liveVehicles.get(msg.vehicle.vehicleId);
+          const prevMs = prev ? Date.parse(prev.recordedAt) : 0;
+          const incomingMs = Date.parse(msg.vehicle.recordedAt);
+          if (!prev || incomingMs >= prevMs) {
+            this.liveVehicles.set(msg.vehicle.vehicleId, msg.vehicle);
+            this.dirtyVehicleIds.add(msg.vehicle.vehicleId);
+            this.flushCoalescedVehicleBroadcasts();
+          }
+        } else if (msg.kind === 'SOS_EMERGENCY_SYNC') {
+          if (msg.vehicleId) {
+            if (msg.active) {
+              this.remoteActiveSosVehicles.add(msg.vehicleId);
+            } else {
+              this.remoteActiveSosVehicles.delete(msg.vehicleId);
+            }
+          }
+          for (const session of this.clients) {
+            this.sendSnapshotToClient(session);
+          }
+        } else if (msg.kind === 'WS_SERVER_EVENT') {
+          if (msg.event.type === 'SHIFT_ENDED') {
+            this.liveVehicles.delete(msg.event.vehicleId);
+          }
+          this.broadcastLocalClients(msg.event, msg.targetOrgId, msg.publicAllowed);
+        }
+      });
+    }
 
     this.flushTimer = setInterval(() => {
       this.flushPendingWritesSync();
@@ -98,6 +142,37 @@ export class TelemetryAndRealtimeEngine {
       this.flushCoalescedVehicleBroadcasts();
     }, 250);
     this.broadcastTimer.unref();
+  }
+
+  public getEffectiveActiveSosVehicleIds(): Set<string> {
+    const combined = this.db.getActiveSosVehicleIds();
+    for (const vid of this.remoteActiveSosVehicles) {
+      combined.add(vid);
+    }
+    return combined;
+  }
+
+  public notifySosStateChanged(
+    vehicleId: string | null,
+    active: boolean,
+    sos: SosEmergencyRecord,
+  ): void {
+    if (vehicleId) {
+      if (active) {
+        this.remoteActiveSosVehicles.add(vehicleId);
+      } else {
+        this.remoteActiveSosVehicles.delete(vehicleId);
+      }
+    }
+    this.pubSub?.publish({
+      kind: 'SOS_EMERGENCY_SYNC',
+      vehicleId,
+      active,
+      sos,
+    });
+    for (const session of this.clients) {
+      this.sendSnapshotToClient(session);
+    }
   }
 
   public attachWebSocketUpgrade(server: {
@@ -177,7 +252,7 @@ export class TelemetryAndRealtimeEngine {
     user: AuthenticatedUser | null,
     filters?: { regionCode?: string; routeId?: string },
   ): LiveVehicleState[] {
-    const activeSosVehicles = this.db.getActiveSosVehicleIds();
+    const activeSosVehicles = this.getEffectiveActiveSosVehicleIds();
     const isEmergencyAuthorized =
       user !== null &&
       (user.role === 'StateAuthority' ||
@@ -283,7 +358,7 @@ export class TelemetryAndRealtimeEngine {
     }
     const changedIds = Array.from(this.dirtyVehicleIds);
     this.dirtyVehicleIds.clear();
-    const activeSosVehicles = this.db.getActiveSosVehicleIds();
+    const activeSosVehicles = this.getEffectiveActiveSosVehicleIds();
     const serverTime = new Date().toISOString();
 
     for (const vehicleId of changedIds) {
@@ -334,7 +409,11 @@ export class TelemetryAndRealtimeEngine {
     }
   }
 
-  public broadcastEvent(event: WsServerEvent, targetOrgId?: string | null, publicAllowed = true): void {
+  private broadcastLocalClients(
+    event: WsServerEvent,
+    targetOrgId?: string | null,
+    publicAllowed = true,
+  ): void {
     for (const session of this.clients) {
       const u = session.user;
       if (!publicAllowed && (!u || u.role === 'Citizen')) continue;
@@ -348,6 +427,16 @@ export class TelemetryAndRealtimeEngine {
       }
       this.sendWs(session.ws, event);
     }
+  }
+
+  public broadcastEvent(event: WsServerEvent, targetOrgId?: string | null, publicAllowed = true): void {
+    this.broadcastLocalClients(event, targetOrgId, publicAllowed);
+    this.pubSub?.publish({
+      kind: 'WS_SERVER_EVENT',
+      event,
+      targetOrgId: targetOrgId ?? null,
+      publicAllowed,
+    });
   }
 
   public removeLiveVehicleOnShiftEnd(shiftId: string, vehicleId: string): void {
@@ -700,6 +789,11 @@ export class TelemetryAndRealtimeEngine {
         this.liveVehicles.set(vehicle.id, liveState);
         prevValidState = liveState;
         this.dirtyVehicleIds.add(vehicle.id);
+        this.pubSub?.publish({
+          kind: 'VEHICLE_STATE_SYNC',
+          vehicle: liveState,
+          inActiveSos: this.getEffectiveActiveSosVehicleIds().has(vehicle.id),
+        });
 
         latestLiveGuidance = {
           isOnCorridor: !isOffRouteNow,
@@ -1026,6 +1120,10 @@ export class TelemetryAndRealtimeEngine {
   }
 
   public shutdown(): void {
+    if (this.unsubscribePubSub) {
+      this.unsubscribePubSub();
+      this.unsubscribePubSub = null;
+    }
     if (this.tickerTimer) clearInterval(this.tickerTimer);
     if (this.flushTimer) clearInterval(this.flushTimer);
     if (this.broadcastTimer) clearInterval(this.broadcastTimer);

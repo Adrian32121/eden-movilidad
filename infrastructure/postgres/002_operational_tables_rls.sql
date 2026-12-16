@@ -230,6 +230,68 @@ CREATE TABLE IF NOT EXISTS psp_webhook_events (
     payload_hash        CHAR(64) NOT NULL
 );
 
+-- Fase 7A: Dispositivos físicos AVL (Teltonika / Queclink) y Comprobantes Fiscales CFDI 4.0 con RLS
+CREATE TABLE IF NOT EXISTS avl_devices (
+    imei                VARCHAR(16) PRIMARY KEY,
+    vehicle_id          TEXT NOT NULL REFERENCES vehicles(id),
+    organization_id     TEXT NOT NULL REFERENCES organizations(id),
+    default_route_id    TEXT NOT NULL REFERENCES routes(id),
+    vendor              VARCHAR(32) NOT NULL,
+    model               VARCHAR(64) NOT NULL,
+    protocol            VARCHAR(40) NOT NULL,
+    device_token_hash   CHAR(64) NOT NULL,
+    status              VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+    last_seen_at        TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_avl_devices_org ON avl_devices(organization_id);
+
+ALTER TABLE avl_devices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE avl_devices FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS erp_private_avl_devices_rls ON avl_devices;
+CREATE POLICY erp_private_avl_devices_rls ON avl_devices
+    USING (
+        current_setting('app.current_role', true) IN ('StateAuthority', 'ControlCenterOperator')
+        OR (
+            current_setting('app.current_role', true) IN ('ConcessionaireAdmin', 'FleetSupervisor')
+            AND NULLIF(current_setting('app.organization_id', true), '') IS NOT NULL
+            AND organization_id = current_setting('app.organization_id', true)
+        )
+    );
+
+CREATE TABLE IF NOT EXISTS cfdi_invoices (
+    id                  TEXT PRIMARY KEY,
+    uuid_fiscal         VARCHAR(40) NOT NULL UNIQUE,
+    ledger_tx_id        TEXT NOT NULL UNIQUE REFERENCES ledger_transactions(id),
+    organization_id     TEXT REFERENCES organizations(id),
+    wallet_id           TEXT REFERENCES wallets(wallet_id),
+    receptor_rfc        VARCHAR(13) NOT NULL,
+    total_minor_mxn     BIGINT NOT NULL CHECK (total_minor_mxn > 0),
+    status              VARCHAR(24) NOT NULL DEFAULT 'STAMPED',
+    stamped_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload_json        JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_cfdi_invoices_org ON cfdi_invoices(organization_id) WHERE organization_id IS NOT NULL;
+
+ALTER TABLE cfdi_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cfdi_invoices FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation_cfdi_rls ON cfdi_invoices;
+CREATE POLICY tenant_isolation_cfdi_rls ON cfdi_invoices
+    USING (
+        current_setting('app.current_role', true) = 'StateAuthority'
+        OR (
+            current_setting('app.current_role', true) IN ('ConcessionaireAdmin', 'FleetSupervisor')
+            AND NULLIF(current_setting('app.organization_id', true), '') IS NOT NULL
+            AND organization_id = current_setting('app.organization_id', true)
+        )
+        OR (
+            organization_id IS NULL
+            AND wallet_id IS NOT NULL
+        )
+    );
+
 -- Privilegios mínimos para el rol aplicativo NOBYPASSRLS
 GRANT USAGE ON SCHEMA public, audit TO eden_app_runtime;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO eden_app_runtime;

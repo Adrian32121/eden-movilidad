@@ -23,7 +23,10 @@ import {
   EDOMEX_SEED_OPERATORS,
   EDOMEX_SEED_VEHICLES,
 } from '@eden/edomex-catalog';
+import { computeImeiWithLuhn } from './avl-ingestor.ts';
 import { hashPasswordScrypt, sha256Hex } from './crypto-auth.ts';
+
+export const DEFAULT_SEED_AVL_DEVICE_TOKEN = 'avl_eden_edomex_2026_verified_key';
 
 export interface SeedAccountProfile {
   id: string;
@@ -504,6 +507,37 @@ export class EdenDatabase {
         payload_json TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS avl_devices (
+        imei TEXT PRIMARY KEY,
+        vehicle_id TEXT NOT NULL,
+        organization_id TEXT NOT NULL,
+        default_route_id TEXT NOT NULL,
+        vendor TEXT NOT NULL,
+        model TEXT NOT NULL,
+        protocol TEXT NOT NULL,
+        device_token_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        last_seen_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ix_avl_devices_vehicle ON avl_devices(vehicle_id);
+      CREATE INDEX IF NOT EXISTS ix_avl_devices_org ON avl_devices(organization_id);
+
+      CREATE TABLE IF NOT EXISTS cfdi_invoices (
+        id TEXT PRIMARY KEY,
+        uuid_fiscal TEXT NOT NULL UNIQUE,
+        ledger_tx_id TEXT NOT NULL UNIQUE,
+        organization_id TEXT,
+        wallet_id TEXT,
+        receptor_rfc TEXT NOT NULL,
+        total_minor_mxn INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        stamped_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ix_cfdi_org ON cfdi_invoices(organization_id);
+      CREATE INDEX IF NOT EXISTS ix_cfdi_wallet ON cfdi_invoices(wallet_id);
+
       CREATE TABLE IF NOT EXISTS immutable_audit_events (
         event_id INTEGER PRIMARY KEY AUTOINCREMENT,
         occurred_at_utc TEXT NOT NULL,
@@ -667,6 +701,7 @@ export class EdenDatabase {
           JSON.stringify(v),
         );
       }
+      this.seedAvlAndSaasLedgerIdempotent(new Date().toISOString());
       return;
     }
 
@@ -965,6 +1000,8 @@ export class EdenDatabase {
           JSON.stringify(seedTx),
         );
 
+      this.seedAvlAndSaasLedgerIdempotent(now);
+
       // Caso Trust & Safety inicial para probar derecho de réplica del conductor
       const seedTrust: TrustSafetyCase = {
         id: 'tsc-init-001',
@@ -1043,6 +1080,132 @@ export class EdenDatabase {
       .prepare("SELECT vehicle_id FROM sos_alerts WHERE status != 'RESOLVED' AND vehicle_id IS NOT NULL")
       .all() as Array<{ vehicle_id: string }>;
     return new Set(rows.map((r) => r.vehicle_id));
+  }
+
+  private seedAvlAndSaasLedgerIdempotent(now: string): void {
+    const tokenHash = sha256Hex(DEFAULT_SEED_AVL_DEVICE_TOKEN);
+    const seedAvlDevices: Array<{
+      prefix14: string;
+      vehicleId: string;
+      organizationId: string;
+      defaultRouteId: string;
+      vendor: 'TELTONIKA' | 'QUECLINK';
+      model: string;
+      protocol: 'TELTONIKA_CODEC8E' | 'QUECLINK_ASCII';
+    }> = [
+      {
+        prefix14: '35630704244101',
+        vehicleId: 'veh-mxb-101',
+        organizationId: 'org-sitramytem',
+        defaultRouteId: 'route-mxb-l1',
+        vendor: 'TELTONIKA',
+        model: 'FMC130',
+        protocol: 'TELTONIKA_CODEC8E',
+      },
+      {
+        prefix14: '35209308174521',
+        vehicleId: 'veh-tol-247',
+        organizationId: 'org-xinantecatl-toluca',
+        defaultRouteId: 'route-tol-01',
+        vendor: 'TELTONIKA',
+        model: 'FMB920',
+        protocol: 'TELTONIKA_CODEC8E',
+      },
+      {
+        prefix14: '86425104091234',
+        vehicleId: 'veh-per-812',
+        organizationId: 'org-periferico-norponiente',
+        defaultRouteId: 'route-per-n1',
+        vendor: 'QUECLINK',
+        model: 'GV300W',
+        protocol: 'QUECLINK_ASCII',
+      },
+      {
+        prefix14: '86832405112049',
+        vehicleId: 'veh-mic-301',
+        organizationId: 'org-corredor-volcanes',
+        defaultRouteId: 'route-mic-n2',
+        vendor: 'QUECLINK',
+        model: 'GV55W',
+        protocol: 'QUECLINK_ASCII',
+      },
+      {
+        prefix14: '35963210450812',
+        vehicleId: 'veh-cmb-108',
+        organizationId: 'org-corredor-volcanes',
+        defaultRouteId: 'route-cmb-e1',
+        vendor: 'TELTONIKA',
+        model: 'FMB920',
+        protocol: 'TELTONIKA_CODEC8E',
+      },
+    ];
+
+    const upsertAvl = this.sqlite.prepare(
+      `INSERT OR IGNORE INTO avl_devices
+       (imei, vehicle_id, organization_id, default_route_id, vendor, model, protocol, device_token_hash, status, last_seen_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', NULL, ?)`,
+    );
+    for (const d of seedAvlDevices) {
+      const imei = computeImeiWithLuhn(d.prefix14);
+      upsertAvl.run(
+        imei,
+        d.vehicleId,
+        d.organizationId,
+        d.defaultRouteId,
+        d.vendor,
+        d.model,
+        d.protocol,
+        tokenHash,
+        now,
+      );
+    }
+
+    const seedB2bInvoices: LedgerTransactionEntry[] = [
+      {
+        id: 'tx-saas-xin-202612',
+        idempotencyKey: 'seed-saas-license-xinantecatl-202612',
+        txType: 'SAAS_SUBSCRIPTION_INVOICE',
+        debitAccount: 'PSP_SETTLEMENT_CLEARING_STRIPE_MXN',
+        creditAccount: 'PLATFORM_SAAS_REVENUE:org-xinantecatl-toluca',
+        amountMinorMxn: 580_000,
+        currency: 'MXN',
+        organizationId: 'org-xinantecatl-toluca',
+        routeCode: null,
+        vehicleEconomic: null,
+        pspReference: 'cs_verified_xinantecatl_202612',
+        status: 'SETTLED',
+        createdAt: now,
+      },
+      {
+        id: 'tx-saas-nor-202612',
+        idempotencyKey: 'seed-saas-license-norponiente-202612',
+        txType: 'SAAS_SUBSCRIPTION_INVOICE',
+        debitAccount: 'PSP_SETTLEMENT_CLEARING_CONEKTA_MXN',
+        creditAccount: 'PLATFORM_SAAS_REVENUE:org-periferico-norponiente',
+        amountMinorMxn: 870_000,
+        currency: 'MXN',
+        organizationId: 'org-periferico-norponiente',
+        routeCode: null,
+        vehicleEconomic: null,
+        pspReference: 'ord_verified_norponiente_202612',
+        status: 'SETTLED',
+        createdAt: now,
+      },
+    ];
+
+    const upsertLedger = this.sqlite.prepare(
+      'INSERT OR IGNORE INTO ledger_transactions (id, idempotency_key, organization_id, amount_minor_mxn, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    for (const tx of seedB2bInvoices) {
+      upsertLedger.run(
+        tx.id,
+        tx.idempotencyKey,
+        tx.organizationId,
+        tx.amountMinorMxn,
+        tx.createdAt,
+        JSON.stringify(tx),
+      );
+    }
   }
 
   public getAllSosAlerts(): SosEmergencyRecord[] {

@@ -53,12 +53,34 @@ export function humanizeTelemetrySource(sourceMode: string): string {
     case 'HARDWARE_GNSS':
     case 'LIVE_GNSS':
       return 'Antena GPS física en ruta';
+    case 'AVL_GATEWAY':
+      return 'Rastreador GPS vehicular AVL';
     case 'CONTROLLED_ROUTE_TEST':
       return 'Recorrido verificado en corredor';
     case 'STORE_AND_FORWARD_BACKFILL':
       return 'Sincronizado tras zona sin red';
     default:
       return 'Telemetría de corredor';
+  }
+}
+
+export function humanizeRedisPubSubMode(mode: string): string {
+  switch (mode) {
+    case 'REDIS_RESP_TCP':
+      return 'Clúster Redis Pub/Sub en Vivo';
+    case 'IN_MEMORY_FALLBACK':
+    default:
+      return 'Bus Local en Memoria (Sin Pérdida)';
+  }
+}
+
+export function humanizeCfdiPacMode(mode: string): string {
+  switch (mode) {
+    case 'LIVE_PAC_API':
+      return 'Timbrado PAC Certificado en Vivo';
+    case 'SANDBOX_LOCAL':
+    default:
+      return 'Timbrado Fiscal Local (Sello SHA-256)';
   }
 }
 
