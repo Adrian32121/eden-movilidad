@@ -7,6 +7,7 @@ import {
   CheckCircle,
   Copy,
   Cube,
+  GearSix,
   Heart,
   Leaf,
   MapPin,
@@ -55,6 +56,7 @@ import {
 } from '@eden/ui-3d-fleet';
 import { CitizenCfdiSheet } from './components/CitizenCfdiSheet.tsx';
 import { CitizenMap, type CitizenMapActions } from './components/CitizenMap.tsx';
+import { CitizenSettingsModal } from './components/CitizenSettingsModal.tsx';
 import { playArrivalChime } from './lib/audioAlert.ts';
 import {
   CURATED_STATION_PROMOTIONS,
@@ -215,6 +217,7 @@ export function App() {
   const [pitch3d, setPitch3d] = useState(true);
   const [sheetExpanded, setSheetExpanded] = useState(true);
   const [layersPopoverOpen, setLayersPopoverOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [editingPoint, setEditingPoint] = useState<'ORIGIN' | 'DESTINATION' | null>(null);
   const [stopSearchText, setStopSearchText] = useState('');
   const [publicAdvisories, setPublicAdvisories] = useState<Incident[]>([]);
@@ -295,6 +298,38 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme === 'night' ? 'night' : 'solar');
     saveThemeMode(theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font-scale', prefs.fontScale ?? 'normal');
+    document.documentElement.setAttribute(
+      'data-reduced-motion',
+      prefs.reducedMotion ? 'true' : 'false',
+    );
+    if (prefs.trustedContactName) {
+      setShareContactName(prefs.trustedContactName);
+    }
+    if (prefs.trustedContactPhone) {
+      setShareContactPhone(prefs.trustedContactPhone);
+    }
+  }, [
+    prefs.fontScale,
+    prefs.reducedMotion,
+    prefs.trustedContactName,
+    prefs.trustedContactPhone,
+  ]);
+
+  const speakFriendlyMessage = useCallback((text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'es-MX';
+      utter.rate = 1;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Sin bloqueo si el navegador no soporta síntesis de voz
+    }
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), 1000);
@@ -634,13 +669,14 @@ export function App() {
     }
 
     setPushBusy(true);
+    const alertMins = prefs.alertMinutesBefore ?? 3;
     const outcome = await subscribeArrivalWebPush({
       apiBase: API_BASE,
       routeId: r.id,
       routeCode: r.code,
       stopId: stId,
       stopName: stName,
-      thresholdMinutes: 3,
+      thresholdMinutes: alertMins,
       citizenAlias: authSession?.user.fullName ?? prefs.passengerAlias,
     });
     setPushBusy(false);
@@ -655,13 +691,16 @@ export function App() {
         routeCode: r.code,
         routeShortName: r.shortName,
         routeColorHex: r.colorHex,
-        thresholdSeconds: 180,
-        soundEnabled: true,
+        thresholdSeconds: alertMins * 60,
+        soundEnabled: prefs.arrivalSoundEnabled,
         createdAt: new Date().toISOString(),
       },
     ];
     setArrivalWatches(next);
     saveArrivalWatches(next);
+    if (prefs.voiceAnnouncements) {
+      speakFriendlyMessage(`Listo. Te avisaremos ${alertMins} minutos antes en ${stName}.`);
+    }
     setBanner(outcome.message);
   };
 
@@ -818,7 +857,7 @@ export function App() {
 
   const handleSendOtp = async () => {
     if (otpPhone.trim().length < 10) {
-      setErrorMsg('Captura un teléfono válido (+52...) para enviar OTP.');
+      setErrorMsg('Escribe tu número celular de 10 dígitos para enviarte el código.');
       return;
     }
     setOtpBusy(true);
@@ -832,7 +871,7 @@ export function App() {
           channel: shareChannel,
         }),
       });
-      if (!res.ok) throw new Error('No fue posible enviar el código OTP.');
+      if (!res.ok) throw new Error('No pudimos enviar el código a ese celular.');
       const data = (await res.json()) as {
         executionMode: string;
         sandboxPreviewCode?: string;
@@ -842,11 +881,11 @@ export function App() {
       if (data.sandboxPreviewCode) setOtpCode(data.sandboxPreviewCode);
       setBanner(
         data.sandboxPreviewCode
-          ? `OTP ${shareChannel} emitido (${data.sandboxPreviewCode} en pruebas locales).`
-          : `Código OTP de 6 dígitos enviado por ${shareChannel}.`,
+          ? `Te enviamos el código ${data.sandboxPreviewCode}.`
+          : `Te enviamos un código de 6 números por ${shareChannel === 'WHATSAPP' ? 'WhatsApp' : 'mensaje'}.`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error al enviar OTP');
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo enviar el código');
     } finally {
       setOtpBusy(false);
     }
@@ -854,7 +893,7 @@ export function App() {
 
   const handleVerifyOtp = async () => {
     if (otpPhone.trim().length < 10 || !/^\d{6}$/.test(otpCode.trim())) {
-      setErrorMsg('Ingresa el código numérico de 6 dígitos.');
+      setErrorMsg('Escribe los 6 números que recibiste.');
       return;
     }
     setOtpBusy(true);
@@ -868,12 +907,12 @@ export function App() {
           code: otpCode.trim(),
         }),
       });
-      if (!res.ok) throw new Error('Código OTP inválido o expirado.');
+      if (!res.ok) throw new Error('Ese código no coincide o ya venció.');
       const data = (await res.json()) as { phoneVerificationToken: string };
       setPhoneVerificationToken(data.phoneVerificationToken);
-      setBanner('Teléfono verificado mediante OTP de 6 dígitos.');
+      setBanner('Listo, tu número celular quedó confirmado.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No fue posible verificar OTP');
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo confirmar el código');
     } finally {
       setOtpBusy(false);
     }
@@ -973,9 +1012,9 @@ export function App() {
       if (!res.ok) throw new Error('Error al generar QR');
       const data = (await res.json()) as { pass: DynamicTransitPassQr };
       setActiveQrPass(data.pass);
-      setBanner('Pase QR dinámico firmado con Ed25519 listo.');
+      setBanner('Tu pase QR está listo para subir.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No fue posible emitir QR');
+      setErrorMsg(err instanceof Error ? err.message : 'No pudimos preparar tu pase QR');
     }
   };
 
@@ -1041,11 +1080,12 @@ export function App() {
   );
 
   const visibleMapVehicles = useMemo(() => {
+    if (prefs.showLiveUnitsOnMap === false) return [];
     if (fleetKindFilter === 'ALL') return liveVehicles;
     return liveVehicles.filter(
       (v) => resolveFleetVisualKind(v.vehicleType, v.mode) === fleetKindFilter,
     );
-  }, [fleetKindFilter, liveVehicles]);
+  }, [fleetKindFilter, liveVehicles, prefs.showLiveUnitsOnMap]);
 
   const followedVehicle = useMemo(
     () => liveVehicles.find((v) => v.vehicleId === followedVehicleId) ?? null,
@@ -1167,7 +1207,7 @@ export function App() {
             </div>
           </div>
 
-          {/* Switch segmentado Pasajero | Cabina */}
+          {/* Switch segmentado Pasajero | Cabina (idéntico 1:1 sin truncar EDEN MOVILIDAD) */}
           <div className="exact-mode-switch shrink-0" role="group" aria-label="Cambiar aplicación">
             <button
               type="button"
@@ -1496,6 +1536,16 @@ export function App() {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          data-active={settingsModalOpen}
+          aria-label="Abrir ajustes"
+          onClick={() => setSettingsModalOpen(true)}
+          className="exact-map-ctrl"
+        >
+          <GearSix size={19} weight="duotone" />
+        </button>
       </div>
 
       {/* TARJETA COMPACTA DE UNIDAD 3D EN SEGUIMIENTO (SOLO EN ESCRITORIO SI SIGUES UNA UNIDAD) */}
@@ -1622,8 +1672,34 @@ export function App() {
                   </div>
                 </div>
 
-                {/* Fila horizontal de viajes rápidos */}
+                {/* Fila horizontal de lugares guardados (Casa / Trabajo / Escuela) y viajes rápidos */}
                 <div className="civic-scroll flex items-center gap-2 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      prefs.homePlace ? { title: 'Ir a Mi Casa', dest: prefs.homePlace } : null,
+                      prefs.workPlace ? { title: 'Ir a Mi Trabajo', dest: prefs.workPlace } : null,
+                      prefs.schoolPlace ? { title: 'Ir a Escuela', dest: prefs.schoolPlace } : null,
+                    ] as const
+                  )
+                    .filter((item): item is NonNullable<typeof item> => item !== null)
+                    .map((saved) => (
+                      <button
+                        key={saved.title}
+                        type="button"
+                        onClick={() => {
+                          setDestination(saved.dest);
+                          void executeTripPlan(origin, saved.dest, requireAccessible);
+                        }}
+                        className="glass-nested shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[11.5px] font-extrabold whitespace-nowrap"
+                        style={{
+                          borderColor: routeAccent.border,
+                          background: routeAccent.tintBg,
+                          color: routeAccent.gradientEnd,
+                        }}
+                      >
+                        {saved.title}
+                      </button>
+                    ))}
                   {PRESET_JOURNEYS.slice(0, 3).map((pj) => {
                     const isMatch = origin.label === pj.origin.label && destination.label === pj.destination.label;
                     return (
@@ -1668,7 +1744,7 @@ export function App() {
                         {isArrivalAlertActive ? 'Aviso activo' : 'Avisar arribo'}
                       </div>
                       <div className="font-mono-tabular text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
-                        {'<= 3 min'}
+                        {`${prefs.alertMinutesBefore ?? 3} min antes`}
                       </div>
                     </div>
                   </button>
@@ -1926,14 +2002,14 @@ export function App() {
                 <div className="glass-nested flex items-center justify-between p-3.5">
                   <div>
                     <div className="text-[11px] font-bold" style={{ color: 'var(--ink-secondary)' }}>
-                      Saldo Movimex Digital
+                      Mi saldo disponible
                     </div>
                     <div className="font-display-hero route-accent-hero mt-0.5 text-[32px]">
                       {formatMinorMxn(walletBalanceMinor)}
                     </div>
                   </div>
                   <div className="text-right font-mono-tabular text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                    Offline: {offlineTripsLeft}/3
+                    Sin señal: {offlineTripsLeft} viajes
                   </div>
                 </div>
 
@@ -1964,14 +2040,14 @@ export function App() {
                   <div className="flex w-full items-center justify-between">
                     <span className="flex items-center gap-1.5 text-xs font-extrabold">
                       <QrCode size={15} style={{ color: routeAccent.gradientEnd }} />
-                      Pase QR Ed25519
+                      Pase QR para subir
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleIssueDynamicQr()}
                       className="cta-route-accent min-h-[32px] cursor-pointer rounded-full px-3 text-[11.5px] font-extrabold"
                     >
-                      Generar QR
+                      Nuevo pase
                     </button>
                   </div>
 
@@ -1982,7 +2058,7 @@ export function App() {
                           viewBox={`-2 -2 ${encodedQr.size + 4} ${encodedQr.size + 4}`}
                           className="h-36 w-36"
                           role="img"
-                          aria-label="Código QR dinámico firmado criptográficamente"
+                          aria-label="Código QR para subir al transporte"
                         >
                           <rect
                             x="-2"
@@ -1995,18 +2071,18 @@ export function App() {
                         </svg>
                       </div>
                       <div className="font-mono-tabular text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
-                        Tope {formatMinorMxn(activeQrPass.maxFareMinorMxn)} · Anti-reuso activo
+                        Muéstralo al subir · Protegido contra cobro doble
                       </div>
                       <button
                         type="button"
                         onClick={() => {
                           void navigator.clipboard?.writeText(activeQrPass.qrPayload);
-                          setBanner('Pase QR copiado para validar en Cabina.');
+                          setBanner('Pase copiado listo para mostrar.');
                         }}
                         className="glass-nested flex min-h-[36px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-xs font-bold"
                       >
                         <Copy size={14} />
-                        Copiar pase EDENQR1
+                        Copiar mi pase
                       </button>
                     </>
                   )}
@@ -2205,21 +2281,21 @@ export function App() {
                   )}
                 </div>
 
-                {/* OTP ciudadano de 6 dígitos (Fase 7C) */}
+                {/* Confirmación sencilla de celular de 6 números */}
                 <div className="glass-nested flex flex-col gap-1.5 p-3">
                   <div className="flex items-center justify-between text-xs font-extrabold">
-                    <span>Verificación telefónica OTP</span>
+                    <span>Confirmar mi celular</span>
                     {phoneVerificationToken && (
                       <span className="text-[10.5px]" style={{ color: routeAccent.gradientEnd }}>
-                        ● Verificado
+                        ● Confirmado
                       </span>
                     )}
                   </div>
                   <div className="flex gap-1.5">
                     <input
-                      aria-label="Teléfono para código OTP"
+                      aria-label="Mi número celular"
                       className="glass-input min-h-[36px] flex-1 px-2.5 font-mono-tabular text-xs"
-                      placeholder="+52 55 1234 5678"
+                      placeholder="10 dígitos (ej. 55 1234 5678)"
                       value={otpPhone}
                       onChange={(e) => setOtpPhone(e.target.value)}
                     />
@@ -2229,14 +2305,14 @@ export function App() {
                       onClick={() => void handleSendOtp()}
                       className="glass-nested min-h-[36px] cursor-pointer px-3 text-[11px] font-bold"
                     >
-                      Enviar OTP
+                      Enviar código
                     </button>
                   </div>
                   <div className="flex gap-1.5">
                     <input
-                      aria-label="Código OTP de 6 dígitos"
+                      aria-label="Código de 6 números recibido"
                       className="glass-input min-h-[36px] flex-1 px-2.5 font-mono-tabular text-xs tracking-widest"
-                      placeholder="6 dígitos"
+                      placeholder="6 números"
                       maxLength={6}
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value)}
@@ -2247,12 +2323,12 @@ export function App() {
                       onClick={() => void handleVerifyOtp()}
                       className="glass-nested min-h-[36px] cursor-pointer px-3 text-[11px] font-bold"
                     >
-                      Verificar
+                      Confirmar
                     </button>
                   </div>
                   {otpPreviewCode && (
                     <div className="font-mono-tabular text-[10.5px]" style={{ color: routeAccent.gradientEnd }}>
-                      Código local: {otpPreviewCode}
+                      Código recibido: {otpPreviewCode}
                     </div>
                   )}
                 </div>
@@ -2292,7 +2368,7 @@ export function App() {
                     rows={2}
                     aria-label="Descripción del reporte"
                     className="glass-input rounded-xl p-2 text-xs"
-                    placeholder="Identidad protegida ante el operador..."
+                    placeholder="Cuéntanos qué pasó (tu nombre nunca se muestra al chofer)..."
                     value={reportDesc}
                     onChange={(e) => setReportDesc(e.target.value)}
                   />
@@ -2302,7 +2378,7 @@ export function App() {
                       checked={consentLocation}
                       onChange={(e) => setConsentLocation(e.target.checked)}
                     />
-                    Corroborar horario y corredor
+                    Confirmar hora y ruta automáticamente
                   </label>
                   <button
                     type="button"
@@ -2340,6 +2416,31 @@ export function App() {
           </div>
         )}
       </aside>
+
+      <CitizenSettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        prefs={prefs}
+        onUpdatePrefs={(next) => {
+          setPrefs(next);
+          savePreferences(next);
+          setRequireAccessible(next.requireAccessibleDefault);
+        }}
+        theme={theme}
+        onSetTheme={setTheme}
+        pitch3d={pitch3d}
+        onSetPitch3d={setPitch3d}
+        currentDestination={destination}
+        accentHex={routeAccent.hex}
+        accentBorder={routeAccent.border}
+        accentTintStrong={routeAccent.tintStrong}
+        onTestVoice={() =>
+          speakFriendlyMessage(
+            `Tu transporte ${activeRouteCode} llega en ${prefs.alertMinutesBefore ?? 3} minutos a ${origin.label}.`,
+          )
+        }
+        onNotify={(msg) => setBanner(msg)}
+      />
     </div>
   );
 }

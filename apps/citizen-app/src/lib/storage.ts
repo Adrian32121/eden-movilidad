@@ -64,6 +64,17 @@ export const DEFAULT_PREFERENCES: CitizenPreferences = {
   lowDataMode: false,
   schematicOnlyInLowData: false,
   arrivalSoundEnabled: true,
+  themePreference: 'night',
+  fontScale: 'normal',
+  reducedMotion: false,
+  travelPriority: 'fastest',
+  alertMinutesBefore: 3,
+  voiceAnnouncements: false,
+  showLiveUnitsOnMap: true,
+  silentEmergencyMode: true,
+  homePlace: null,
+  workPlace: null,
+  schoolPlace: null,
 };
 
 export function loadThemeMode(): CivicThemeMode {

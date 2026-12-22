@@ -27,11 +27,16 @@ CORS_ALLOWED_ORIGINS=https://consola.tu-dominio.mx,https://cabina.tu-dominio.mx,
 docker compose --env-file .env.prod -f infrastructure/docker/docker-compose.prod.yml up -d --build
 ```
 
-## 3. Verificación desde Dispositivos Móviles Físicos
+## 3. Verificación Automática Cloud + APK (`Readiness`, `WSS`, `Push Móvil` y `Batch QR Offline`)
 
-1. Comprobar salud y bootstrap móvil:
+1. Comprobar readiness integral (base de datos, Redis Pub/Sub, llaves `Ed25519`/`VAPID` y Watchdog SOS `60 s`):
    ```bash
+   curl -s https://api.tu-dominio.mx/api/v1/health/ready
    curl -s https://api.tu-dominio.mx/api/v1/mobile/bootstrap-config
    ```
-2. En `apps/driver-mobile-expo`, apuntar `EXPO_PUBLIC_API_URL=https://api.tu-dominio.mx` y `EXPO_PUBLIC_WS_URL=wss://api.tu-dominio.mx/ws/mobility` al compilar o configurar el servidor activo en el APK.
-3. `services/mobility-api` permite explícitamente peticiones nativas de React Native / Expo (sin encabezado `Origin` de navegador o con orígenes listados en `CORS_ALLOWED_ORIGINS`) y mantiene abierto el túnel `wss://.../ws/mobility` mediante `flush_interval -1` en Caddy.
+2. Ejecutar el smoke test automatizado end-to-end para el APK contra tu entorno staging/cloud HTTPS:
+   ```bash
+   EXPO_PUBLIC_API_URL=https://api.tu-dominio.mx npm run smoke:apk
+   ```
+3. En `apps/driver-mobile-expo`, definir `EXPO_PUBLIC_API_URL=https://api.tu-dominio.mx` y `EXPO_PUBLIC_WS_URL=wss://api.tu-dominio.mx/ws/mobility` al compilar el APK (o desde *Ajustes -> Opciones avanzadas de soporte técnico*).
+4. `services/mobility-api` acepta peticiones nativas de React Native / Expo (`exp://`, `capacitor://`, `ionic://`, o sin `Origin`), registra notificaciones móviles en `POST /api/v1/notifications/mobile/register`, drena cobros QR sin red en `POST /api/v1/payments/validate/batch` directo hacia Liquidaciones ERP y mantiene abierto el túnel `wss://.../ws/mobility` en Caddy.

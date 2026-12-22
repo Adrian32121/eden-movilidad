@@ -552,6 +552,22 @@ export class EdenDatabase {
       );
       CREATE INDEX IF NOT EXISTS ix_webpush_route_active ON web_push_subscriptions(route_id, active);
 
+      CREATE TABLE IF NOT EXISTS mobile_push_registrations (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        push_token TEXT NOT NULL,
+        stop_id TEXT NOT NULL,
+        route_id TEXT NOT NULL,
+        threshold_seconds INTEGER NOT NULL DEFAULT 180,
+        citizen_alias TEXT,
+        voice_alerts_enabled INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ix_mobilepush_route_active ON mobile_push_registrations(route_id, active);
+
       CREATE TABLE IF NOT EXISTS citizen_phone_otps (
         phone_e164 TEXT PRIMARY KEY,
         code_hash TEXT NOT NULL,

@@ -9,7 +9,10 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { MOBILE_OPTICAL_GLASS } from '../theme/glassTokens.ts';
+import {
+  MOBILE_OPTICAL_GLASS,
+  resolveMobileGlassSurface,
+} from '../theme/glassTokens.ts';
 
 export interface OpticalGlassCardProps {
   children: React.ReactNode;
@@ -18,10 +21,12 @@ export interface OpticalGlassCardProps {
   activeBorder?: boolean;
   criticalBorder?: boolean;
   accentBorderColor?: string;
+  themeMode?: 'DARK' | 'LIGHT';
 }
 
 /**
- * Superficie flotante de Vidrio Óptico Real para iOS (UIBlurEffect) y Android (dimezisBlurView).
+ * Superficie flotante de Vidrio Óptico Real para iOS (UIBlurEffect) y Android (dimezisBlurView),
+ * compatible con Modo Oscuro (Noche) y Modo Claro (Día bajo el sol).
  */
 export function OpticalGlassCard({
   children,
@@ -30,24 +35,40 @@ export function OpticalGlassCard({
   activeBorder = false,
   criticalBorder = false,
   accentBorderColor,
+  themeMode = 'DARK',
 }: OpticalGlassCardProps) {
+  const surface = resolveMobileGlassSurface(themeMode);
+
   return (
     <View
       style={[
         styles.cardOuter,
-        activeBorder ? { borderColor: accentBorderColor ?? MOBILE_OPTICAL_GLASS.activeCyanBorder } : null,
+        { borderColor: surface.specularBorder },
+        activeBorder
+          ? { borderColor: accentBorderColor ?? MOBILE_OPTICAL_GLASS.activeCyanBorder }
+          : null,
         criticalBorder ? styles.criticalBorder : null,
         style,
       ]}
     >
       <BlurView
         intensity={MOBILE_OPTICAL_GLASS.blurIntensityCard}
-        tint={MOBILE_OPTICAL_GLASS.blurTint}
+        tint={surface.blurTint}
         experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.cardTintOverlay} />
-      <View style={styles.specularTopHighlight} />
+      <View
+        style={[
+          styles.cardTintOverlay,
+          { backgroundColor: surface.cardOverlayBg },
+        ]}
+      />
+      <View
+        style={[
+          styles.specularTopHighlight,
+          { backgroundColor: surface.specularTopHighlight },
+        ]}
+      />
       <View style={[styles.cardContent, contentStyle]}>{children}</View>
     </View>
   );
@@ -56,6 +77,8 @@ export function OpticalGlassCard({
 export interface OpticalGlassInputProps extends TextInputProps {
   rightSlot?: React.ReactNode;
   accentBorderColor?: string;
+  themeMode?: 'DARK' | 'LIGHT';
+  fontScale?: number;
 }
 
 /**
@@ -65,14 +88,18 @@ export function OpticalGlassInput({
   rightSlot,
   style,
   accentBorderColor,
+  themeMode = 'DARK',
+  fontScale = 1,
   ...rest
 }: OpticalGlassInputProps) {
   const [focused, setFocused] = useState(false);
+  const surface = resolveMobileGlassSurface(themeMode);
 
   return (
     <View
       style={[
         styles.inputOuter,
+        { borderColor: surface.specularBorder },
         focused
           ? { borderColor: accentBorderColor ?? MOBILE_OPTICAL_GLASS.activeCyanBorder }
           : null,
@@ -80,13 +107,19 @@ export function OpticalGlassInput({
     >
       <BlurView
         intensity={MOBILE_OPTICAL_GLASS.blurIntensityInput}
-        tint={MOBILE_OPTICAL_GLASS.blurTint}
+        tint={surface.blurTint}
         experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
         style={StyleSheet.absoluteFill}
       />
-      <View style={[styles.inputTint, focused ? styles.inputTintFocused : null]} />
+      <View
+        style={[
+          styles.inputTint,
+          { backgroundColor: surface.inputOverlayBg },
+          focused ? styles.inputTintFocused : null,
+        ]}
+      />
       <TextInput
-        placeholderTextColor={MOBILE_OPTICAL_GLASS.inkTertiary}
+        placeholderTextColor={surface.inkTertiary}
         onFocus={(e) => {
           setFocused(true);
           rest.onFocus?.(e);
@@ -95,7 +128,11 @@ export function OpticalGlassInput({
           setFocused(false);
           rest.onBlur?.(e);
         }}
-        style={[styles.textInput, style]}
+        style={[
+          styles.textInput,
+          { color: surface.inkPrimary, fontSize: Math.round(14 * fontScale) },
+          style,
+        ]}
         {...rest}
       />
       {rightSlot ? <View style={styles.rightSlot}>{rightSlot}</View> : null}
@@ -113,6 +150,8 @@ export interface OpticalGlassButtonProps {
   tallDriving?: boolean;
   accentHex?: string;
   accentContrastInk?: string;
+  themeMode?: 'DARK' | 'LIGHT';
+  fontScale?: number;
 }
 
 export function OpticalGlassButton({
@@ -125,9 +164,12 @@ export function OpticalGlassButton({
   tallDriving = false,
   accentHex,
   accentContrastInk,
+  themeMode = 'DARK',
+  fontScale = 1,
 }: OpticalGlassButtonProps) {
   const primaryColor = accentHex ?? MOBILE_OPTICAL_GLASS.accentEmerald;
   const primaryInk = accentContrastInk ?? '#041016';
+  const surface = resolveMobileGlassSurface(themeMode);
 
   return (
     <Pressable
@@ -137,6 +179,12 @@ export function OpticalGlassButton({
       onLongPress={onLongPress}
       style={({ pressed }) => [
         styles.btnBase,
+        {
+          borderColor: surface.specularBorder,
+          backgroundColor: surface.isLight
+            ? 'rgba(255, 255, 255, 0.56)'
+            : 'rgba(15, 25, 42, 0.40)',
+        },
         tallDriving ? styles.btnDriving : null,
         variant === 'primary'
           ? {
@@ -151,7 +199,7 @@ export function OpticalGlassButton({
       {variant === 'glass' ? (
         <BlurView
           intensity={48}
-          tint="dark"
+          tint={surface.blurTint}
           experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
           style={StyleSheet.absoluteFill}
         />
@@ -163,13 +211,29 @@ export function OpticalGlassButton({
             numberOfLines={1}
             style={[
               styles.btnText,
+              {
+                color: surface.inkPrimary,
+                fontSize: Math.round(13.5 * fontScale),
+              },
               variant === 'primary' ? { color: primaryInk } : null,
               variant === 'critical' ? { color: MOBILE_OPTICAL_GLASS.statusCritical } : null,
             ]}
           >
             {label}
           </Text>
-          {sublabel ? <Text style={styles.btnSublabel}>{sublabel}</Text> : null}
+          {sublabel ? (
+            <Text
+              style={[
+                styles.btnSublabel,
+                {
+                  color: surface.inkSecondary,
+                  fontSize: Math.round(10.5 * fontScale),
+                },
+              ]}
+            >
+              {sublabel}
+            </Text>
+          ) : null}
         </View>
       </View>
     </Pressable>
@@ -182,6 +246,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.specularBorder,
     overflow: 'hidden',
+    shadowColor: '#020612',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.36,
+    shadowRadius: 24,
+    elevation: 11,
   },
   criticalBorder: {
     borderColor: MOBILE_OPTICAL_GLASS.statusCritical,
@@ -199,8 +268,8 @@ const styles = StyleSheet.create({
     backgroundColor: MOBILE_OPTICAL_GLASS.specularTopHighlight,
   },
   cardContent: {
-    padding: 13,
-    gap: 8,
+    padding: 14,
+    gap: 10,
   },
   inputOuter: {
     minHeight: 46,
@@ -223,8 +292,8 @@ const styles = StyleSheet.create({
     flex: 1,
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansMedium,
-    fontSize: 13,
-    paddingVertical: 9,
+    fontSize: 14,
+    paddingVertical: 10,
   },
   rightSlot: {
     marginLeft: 8,
@@ -233,12 +302,12 @@ const styles = StyleSheet.create({
     minHeight: MOBILE_OPTICAL_GLASS.minTouchTargetDp,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.specularBorder,
-    backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-    overflow: 'hidden',
+    borderColor: 'rgba(255, 255, 255, 0.20)',
+    backgroundColor: 'rgba(15, 25, 42, 0.40)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
+    overflow: 'hidden',
   },
   btnDriving: {
     minHeight: MOBILE_OPTICAL_GLASS.drivingTouchTargetDp,
@@ -248,14 +317,14 @@ const styles = StyleSheet.create({
     borderColor: MOBILE_OPTICAL_GLASS.statusCritical,
   },
   btnPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.92,
+    opacity: 0.86,
+    transform: [{ scale: 0.985 }],
   },
   btnInnerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 8,
   },
   btnTextCol: {
     alignItems: 'flex-start',
@@ -263,11 +332,11 @@ const styles = StyleSheet.create({
   btnText: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
-    fontSize: 13,
+    fontSize: 13.5,
   },
   btnSublabel: {
-    color: MOBILE_OPTICAL_GLASS.inkTertiary,
+    color: MOBILE_OPTICAL_GLASS.inkSecondary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 10,
+    fontSize: 10.5,
   },
 });

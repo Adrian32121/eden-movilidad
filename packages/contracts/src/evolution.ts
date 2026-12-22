@@ -517,3 +517,123 @@ export interface ConcessionaireSettlementRecord extends ErpSettlementPreview {
   settlementHashSha256: string;
   createdAt: string;
 }
+
+// ============================================================================
+// 18. FASE 9A — PUSH MÓVIL NATIVO (EXPO/FCM/APNS), COBRO QR OFFLINE EN LOTE Y READINESS
+// ============================================================================
+
+export const MobilePushPlatformSchema = z.enum(['EXPO', 'FCM', 'APNS']);
+export type MobilePushPlatform = z.infer<typeof MobilePushPlatformSchema>;
+
+export const MobilePushRegisterRequestSchema = z.object({
+  deviceId: z.string().min(4).max(128),
+  platform: MobilePushPlatformSchema.default('EXPO'),
+  pushToken: z.string().min(8).max(512),
+  stopId: z.string().min(3).max(80),
+  routeId: z.string().min(3).max(80),
+  thresholdMinutes: z.number().int().min(1).max(15).default(3),
+  citizenAlias: z.string().max(64).optional(),
+  voiceAlertsEnabled: z.boolean().default(false),
+});
+export type MobilePushRegisterRequest = z.infer<typeof MobilePushRegisterRequestSchema>;
+
+export interface MobilePushDeviceRegistration {
+  id: string;
+  deviceId: string;
+  platform: MobilePushPlatform;
+  pushToken: string;
+  stopId: string;
+  routeId: string;
+  thresholdSeconds: number;
+  citizenAlias: string | null;
+  voiceAlertsEnabled: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const OfflineFareBatchItemSchema = z.object({
+  idempotencyKey: z.string().min(6).max(128),
+  mediaType: z.enum(['QR_DYNAMIC', 'NFC_CARD']).default('QR_DYNAMIC'),
+  qrPayloadOrCardUid: z.string().min(8).max(2048),
+  routeId: z.string().min(3).max(80),
+  vehicleId: z.string().min(3).max(80),
+  shiftId: z.string().max(128).nullable().optional(),
+  fareMinorMxn: z.number().int().min(100).max(15_000),
+  capturedAtIso: z.string().optional(),
+  validatedOffline: z.boolean().default(true),
+});
+export type OfflineFareBatchItem = z.infer<typeof OfflineFareBatchItemSchema>;
+
+export const ValidateTransitFareBatchRequestSchema = z.object({
+  batchIdempotencyKey: z.string().min(6).max(128),
+  deviceId: z.string().min(4).max(128),
+  vehicleId: z.string().min(3).max(80),
+  shiftId: z.string().max(128).nullable().optional(),
+  items: z.array(OfflineFareBatchItemSchema).min(1).max(200),
+});
+export type ValidateTransitFareBatchRequest = z.infer<
+  typeof ValidateTransitFareBatchRequestSchema
+>;
+
+export type ValidateTransitFareBatchItemStatus =
+  | 'SETTLED'
+  | 'DUPLICATE_IDEMPOTENT'
+  | 'REJECTED_REPLAY_NONCE'
+  | 'REJECTED_INVALID_SIGNATURE'
+  | 'REJECTED_INSUFFICIENT_FUNDS'
+  | 'REJECTED_POLICY';
+
+export interface ValidateTransitFareBatchItemResult {
+  idempotencyKey: string;
+  status: ValidateTransitFareBatchItemStatus;
+  duplicateAcked: boolean;
+  receipt: LedgerTransactionEntry | null;
+  errorCode: string | null;
+  humanMessage: string;
+}
+
+export interface ValidateTransitFareBatchResponse {
+  batchIdempotencyKey: string;
+  deviceId: string;
+  vehicleId: string;
+  processedAt: string;
+  summary: {
+    totalCount: number;
+    settledCount: number;
+    duplicateIdempotentCount: number;
+    rejectedReplayCount: number;
+    rejectedSignatureCount: number;
+    rejectedOtherCount: number;
+    settledGrossMinorMxn: number;
+  };
+  results: ValidateTransitFareBatchItemResult[];
+}
+
+export interface SystemReadinessReport {
+  status: 'ready' | 'degraded';
+  service: 'eden-mobility-api';
+  timestamp: string;
+  checks: {
+    database: {
+      healthy: boolean;
+      driver: 'postgres-17-postgis-3.5' | 'node-sqlite-wal';
+      routesCount: number;
+    };
+    redisPubSub: {
+      healthy: boolean;
+      mode: 'REDIS_RESP_TCP' | 'IN_MEMORY_FALLBACK';
+      connected: boolean;
+    };
+    cryptoEd25519AndVapid: {
+      healthy: boolean;
+      ed25519QrVerificationOk: boolean;
+      vapidPublicKeyBytes: number;
+    };
+    sosWatchdog60s: {
+      healthy: boolean;
+      active: boolean;
+      escalationThresholdMs: number;
+    };
+  };
+}

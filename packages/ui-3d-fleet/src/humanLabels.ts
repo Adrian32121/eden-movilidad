@@ -345,6 +345,10 @@ export function humanizeAuditAction(actionCode: string): string {
       return 'Corte de liquidación ERP ejecutado';
     case 'WEB_PUSH_SUBSCRIBED':
       return 'Suscripción de alerta de arribo';
+    case 'MOBILE_PUSH_DEVICE_REGISTERED':
+      return 'Avisos de llegada activados en celular';
+    case 'OFFLINE_FARE_BATCH_DRAINED':
+      return 'Pasajes sin red sincronizados a corte';
     case 'CITIZEN_OTP_VERIFIED':
       return 'Teléfono ciudadano verificado';
     case 'AVL_DIN1_PANIC_SOS':

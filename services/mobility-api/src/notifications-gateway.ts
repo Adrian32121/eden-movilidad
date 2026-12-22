@@ -17,6 +17,8 @@ import {
 } from 'node:crypto';
 import type {
   LiveVehicleState,
+  MobilePushDeviceRegistration,
+  MobilePushRegisterRequest,
   SharedTripSession,
   WebPushArrivalNotificationPayload,
   WebPushSubscribeRequest,
@@ -47,7 +49,7 @@ export interface StoredWebPushSubscription {
 
 export interface OutboxNotificationEntry {
   id: string;
-  channel: 'WEB_PUSH_VAPID' | 'WHATSAPP_CLOUD' | 'SMS_GATEWAY';
+  channel: 'WEB_PUSH_VAPID' | 'MOBILE_PUSH_NATIVE' | 'WHATSAPP_CLOUD' | 'SMS_GATEWAY';
   executionMode: 'SANDBOX_LOCAL' | 'LIVE_API';
   recipientRef: string;
   subjectOrTemplate: string;
@@ -357,12 +359,14 @@ export interface NotificationsGatewayOptions {
   whatsappPhoneNumberId?: string | null;
   whatsappAppSecret?: string | null;
   enableLiveWebPushHttp?: boolean;
+  enableLiveMobilePushHttp?: boolean;
   fetchImpl?: typeof fetch;
 }
 
 /**
- * Pasarela unificada de Notificaciones Ciudadanas y Operativas (Fase 7C):
+ * Pasarela unificada de Notificaciones Ciudadanas y Operativas (Fase 7C + Fase 9A):
  * - Web Push RFC 8292 VAPID + RFC 8291 (`aes128gcm`) para alertas de arribo <= 3 min
+ * - Push Móvil Nativo (Expo / FCM / APNs) para el APK Android/iOS (`apps/driver-mobile-expo`)
  * - WhatsApp Cloud API / SMS para OTP ciudadano y enlaces de Viaje Compartido (`TRK-*`) con verificación HMAC-SHA256
  */
 export class MobilityNotificationsGateway {
@@ -372,6 +376,7 @@ export class MobilityNotificationsGateway {
   private readonly whatsappPhoneNumberId: string | null;
   private readonly whatsappAppSecret: string;
   private readonly enableLiveWebPushHttp: boolean;
+  private readonly enableLiveMobilePushHttp: boolean;
   private readonly fetchImpl: typeof fetch;
 
   // Cooldown anti-spam por (subscriptionId + vehicleId + stopId) durante 8 minutos
@@ -394,6 +399,8 @@ export class MobilityNotificationsGateway {
       'eden_whatsapp_hmac_sandbox_secret_2026';
     this.enableLiveWebPushHttp =
       opts.enableLiveWebPushHttp ?? process.env.WEBPUSH_LIVE_DELIVERY === 'true';
+    this.enableLiveMobilePushHttp =
+      opts.enableLiveMobilePushHttp ?? process.env.MOBILE_PUSH_LIVE_DELIVERY === 'true';
     this.fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   }
 
@@ -405,6 +412,10 @@ export class MobilityNotificationsGateway {
 
   public get webPushExecutionMode(): 'LIVE_API' | 'SANDBOX_LOCAL' {
     return this.enableLiveWebPushHttp ? 'LIVE_API' : 'SANDBOX_LOCAL';
+  }
+
+  public get mobilePushExecutionMode(): 'LIVE_API' | 'SANDBOX_LOCAL' {
+    return this.enableLiveMobilePushHttp ? 'LIVE_API' : 'SANDBOX_LOCAL';
   }
 
   public registerWebPushSubscription(input: WebPushSubscribeRequest): StoredWebPushSubscription {
@@ -479,7 +490,93 @@ export class MobilityNotificationsGateway {
   }
 
   /**
-   * Evalúa si una unidad viva entrante activa alertas Web Push VAPID (<= 3 min / thresholdSeconds)
+   * Registra o actualiza un token Push móvil nativo (Expo / FCM / APNs) desde `apps/driver-mobile-expo`.
+   */
+  public registerMobilePushDevice(
+    input: MobilePushRegisterRequest,
+  ): MobilePushDeviceRegistration {
+    const token = input.pushToken.trim();
+    if (token.length < 8 || /\s/.test(token)) {
+      throw new ApiProblemError({
+        status: 422,
+        code: 'MOBILE_PUSH_INVALID_TOKEN',
+        title: 'Identificador de notificaciones móviles inválido',
+        detail: 'El token Push móvil no puede contener espacios y debe tener al menos 8 caracteres.',
+      });
+    }
+
+    const id = `mpr-${sha256Hex(`${input.deviceId.trim()}|${input.platform}|${input.stopId}|${input.routeId}`).slice(0, 16)}`;
+    const thresholdSeconds = Math.max(60, Math.min(900, input.thresholdMinutes * 60));
+    const now = new Date().toISOString();
+    const alias = input.citizenAlias?.trim() || null;
+
+    this.db.sqlite
+      .prepare(
+        `INSERT INTO mobile_push_registrations
+         (id, device_id, platform, push_token, stop_id, route_id, threshold_seconds, citizen_alias, voice_alerts_enabled, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           push_token = excluded.push_token,
+           threshold_seconds = excluded.threshold_seconds,
+           citizen_alias = excluded.citizen_alias,
+           voice_alerts_enabled = excluded.voice_alerts_enabled,
+           active = 1,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        id,
+        input.deviceId.trim(),
+        input.platform,
+        token,
+        input.stopId,
+        input.routeId,
+        thresholdSeconds,
+        alias,
+        input.voiceAlertsEnabled ? 1 : 0,
+        now,
+        now,
+      );
+
+    this.db.appendAuditEvent({
+      actorUserId: `MOBILE:${input.deviceId.trim().slice(0, 24)}`,
+      actorRole: 'Citizen',
+      organizationId: null,
+      actionCode: 'MOBILE_PUSH_DEVICE_REGISTERED',
+      targetEntityType: 'MOBILE_PUSH_REGISTRATION',
+      targetEntityId: id,
+      summary: {
+        platform: input.platform,
+        routeId: input.routeId,
+        stopId: input.stopId,
+        thresholdSeconds,
+      },
+    });
+
+    return {
+      id,
+      deviceId: input.deviceId.trim(),
+      platform: input.platform,
+      pushToken: token,
+      stopId: input.stopId,
+      routeId: input.routeId,
+      thresholdSeconds,
+      citizenAlias: alias,
+      voiceAlertsEnabled: Boolean(input.voiceAlertsEnabled),
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  public removeMobilePushDevice(registrationId: string): boolean {
+    const res = this.db.sqlite
+      .prepare('UPDATE mobile_push_registrations SET active = 0, updated_at = ? WHERE id = ?')
+      .run(new Date().toISOString(), registrationId);
+    return Number(res.changes) > 0;
+  }
+
+  /**
+   * Evalúa si una unidad viva entrante activa alertas Web Push VAPID o Push Móvil Nativo (<= 3 min / thresholdSeconds)
    * hacia pasajeros suscritos a esa línea y parada.
    * Invariante 2: Jamás dispara notificaciones si la unidad tiene una alerta SOS activa.
    */
@@ -506,7 +603,23 @@ export class MobilityNotificationsGateway {
       citizen_alias: string | null;
     }>;
 
-    if (subs.length === 0) return [];
+    const mobileRegs = this.db.sqlite
+      .prepare(
+        'SELECT * FROM mobile_push_registrations WHERE active = 1 AND route_id = ?',
+      )
+      .all(vehicle.routeId) as Array<{
+      id: string;
+      device_id: string;
+      platform: 'EXPO' | 'FCM' | 'APNS';
+      push_token: string;
+      stop_id: string;
+      route_id: string;
+      threshold_seconds: number;
+      citizen_alias: string | null;
+      voice_alerts_enabled: number;
+    }>;
+
+    if (subs.length === 0 && mobileRegs.length === 0) return [];
 
     const nowMs = Date.now();
     const emitted: OutboxNotificationEntry[] = [];
@@ -583,6 +696,82 @@ export class MobilityNotificationsGateway {
         },
         vapidAuthorizationHeader: vapidAuth.authorization,
         encryptedPayloadBase64: encrypted.encryptedBody.toString('base64'),
+      });
+      emitted.push(outboxEntry);
+    }
+
+    for (const mob of mobileRegs) {
+      const matchStop = vehicle.upcomingStops.find((s) => s.stopId === mob.stop_id);
+      if (!matchStop || matchStop.etaSeconds > mob.threshold_seconds) continue;
+
+      const cooldownKey = `${mob.id}:${vehicle.vehicleId}:${mob.stop_id}`;
+      const prevSentAt = this.arrivalPushCooldown.get(cooldownKey) ?? 0;
+      if (nowMs - prevSentAt < 8 * 60_000) continue;
+      this.arrivalPushCooldown.set(cooldownKey, nowMs);
+
+      const etaMin = Math.max(1, Math.round(matchStop.etaSeconds / 60));
+      const title = `Tu transporte ${vehicle.routeCode} llega en ${etaMin} min`;
+      const body = `La unidad ${vehicle.economicNumber} ya viene cerca de ${matchStop.stopName} (a ${Math.round(matchStop.remainingDistanceM)} metros).`;
+
+      if (this.enableLiveMobilePushHttp) {
+        try {
+          const resp = await this.fetchImpl('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              to: mob.push_token,
+              title,
+              body,
+              sound: 'default',
+              priority: 'high',
+              data: {
+                routeId: vehicle.routeId,
+                routeCode: vehicle.routeCode,
+                stopId: matchStop.stopId,
+                stopName: matchStop.stopName,
+                vehicleId: vehicle.vehicleId,
+                economicNumber: vehicle.economicNumber,
+                etaSeconds: matchStop.etaSeconds,
+                voiceAlertsEnabled: mob.voice_alerts_enabled === 1,
+              },
+            }),
+          });
+          if (resp.status === 404 || resp.status === 410) {
+            this.removeMobilePushDevice(mob.id);
+          }
+        } catch {
+          // Resiliencia: conserva evidencia en notification_outbox local
+        }
+      }
+
+      const maskedToken =
+        mob.push_token.length > 14
+          ? `${mob.push_token.slice(0, 10)}...${mob.push_token.slice(-4)}`
+          : mob.push_token;
+
+      const outboxEntry = this.recordOutbox({
+        channel: 'MOBILE_PUSH_NATIVE',
+        executionMode: this.mobilePushExecutionMode,
+        recipientRef: `${mob.platform}:${mob.device_id}`,
+        subjectOrTemplate: 'MOBILE_ARRIVAL_3MIN',
+        messagePreview: `${title} — ${body}`,
+        metadata: {
+          registrationId: mob.id,
+          deviceId: mob.device_id,
+          platform: mob.platform,
+          pushTokenMasked: maskedToken,
+          routeId: vehicle.routeId,
+          routeCode: vehicle.routeCode,
+          stopId: matchStop.stopId,
+          stopName: matchStop.stopName,
+          vehicleId: vehicle.vehicleId,
+          economicNumber: vehicle.economicNumber,
+          etaSeconds: matchStop.etaSeconds,
+          voiceAlertsEnabled: mob.voice_alerts_enabled === 1,
+        },
       });
       emitted.push(outboxEntry);
     }

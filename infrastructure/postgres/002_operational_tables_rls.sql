@@ -307,6 +307,22 @@ CREATE TABLE IF NOT EXISTS web_push_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS ix_web_push_route_active ON web_push_subscriptions(route_id) WHERE active = TRUE;
 
+CREATE TABLE IF NOT EXISTS mobile_push_registrations (
+    id                    TEXT PRIMARY KEY,
+    device_id             VARCHAR(128) NOT NULL,
+    platform              VARCHAR(16) NOT NULL CHECK (platform IN ('EXPO', 'FCM', 'APNS')),
+    push_token            TEXT NOT NULL,
+    stop_id               VARCHAR(80) NOT NULL,
+    route_id              TEXT NOT NULL REFERENCES routes(id),
+    threshold_seconds     INTEGER NOT NULL DEFAULT 180,
+    citizen_alias         VARCHAR(80),
+    voice_alerts_enabled  BOOLEAN NOT NULL DEFAULT FALSE,
+    active                BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_mobile_push_route_active ON mobile_push_registrations(route_id) WHERE active = TRUE;
+
 CREATE TABLE IF NOT EXISTS concessionaire_settlements (
     id                      TEXT PRIMARY KEY,
     folio                   VARCHAR(48) NOT NULL UNIQUE,

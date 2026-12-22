@@ -1,3 +1,7 @@
+declare const process: {
+  env?: Record<string, string | undefined>;
+};
+
 declare module 'expo' {
   export function registerRootComponent<P>(component: import('react').ComponentType<P>): void;
 }
@@ -82,6 +86,14 @@ declare module 'react-native' {
     enabled?: boolean;
   }
 
+  export interface SwitchProps {
+    value?: boolean;
+    onValueChange?: (value: boolean) => void;
+    trackColor?: { false?: string; true?: string };
+    thumbColor?: string;
+    disabled?: boolean;
+  }
+
   export const View: ComponentType<ViewProps>;
   export const KeyboardAvoidingView: ComponentType<KeyboardAvoidingViewProps>;
   export const Text: ComponentType<TextProps>;
@@ -89,6 +101,7 @@ declare module 'react-native' {
   export const Pressable: ComponentType<PressableProps>;
   export const ScrollView: ComponentType<ScrollViewProps>;
   export const Modal: ComponentType<ModalProps>;
+  export const Switch: ComponentType<SwitchProps>;
 
   export const Platform: {
     OS: 'android' | 'ios' | 'web';
