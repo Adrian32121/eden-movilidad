@@ -605,6 +605,16 @@ export type WsServerEvent =
       serverTime: string;
     }
   | {
+      type: 'SOS_ALERT_ESCALATED';
+      sosId: string;
+      folio: string;
+      vehicleId: string | null;
+      organizationId: string | null;
+      escalationLevel: number;
+      elapsedSecondsWithoutAck: number;
+      serverTime: string;
+    }
+  | {
       type: 'PONG';
       serverTime: string;
     };

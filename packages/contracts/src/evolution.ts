@@ -319,7 +319,13 @@ export type ValidateTransitFare = z.infer<typeof ValidateTransitFareSchema>;
 export interface LedgerTransactionEntry {
   id: string;
   idempotencyKey: string;
-  txType: 'WALLET_TOPUP_PSP' | 'TRANSIT_FARE_QR' | 'TRANSIT_FARE_NFC' | 'FARE_REFUND' | 'SAAS_SUBSCRIPTION_INVOICE';
+  txType:
+    | 'WALLET_TOPUP_PSP'
+    | 'TRANSIT_FARE_QR'
+    | 'TRANSIT_FARE_NFC'
+    | 'FARE_REFUND'
+    | 'SAAS_SUBSCRIPTION_INVOICE'
+    | 'CONCESSIONAIRE_SETTLEMENT_PAYOUT';
   debitAccount: string;
   creditAccount: string;
   amountMinorMxn: number; // Siempre entero en centavos MXN
@@ -396,4 +402,118 @@ export interface MunicipalMobilityReport {
     limitations: string;
     confidenceLevel: 'HIGH' | 'MEDIUM' | 'PRELIMINARY_SAMPLE';
   };
+}
+
+// ============================================================================
+// 16. FASE 7C — NOTIFICACIONES WEB PUSH RFC 8292 VAPID Y WHATSAPP / SMS OTP
+// ============================================================================
+
+export const WebPushSubscriptionKeysSchema = z.object({
+  p256dh: z.string().min(20).max(256),
+  auth: z.string().min(10).max(128),
+});
+
+export const WebPushSubscribeRequestSchema = z.object({
+  endpoint: z.string().url(),
+  keys: WebPushSubscriptionKeysSchema,
+  stopId: z.string().min(2).max(120),
+  routeId: z.string().min(2).max(120),
+  thresholdMinutes: z.number().int().min(1).max(15).default(3),
+  citizenAlias: z.string().max(80).optional(),
+});
+export type WebPushSubscribeRequest = z.infer<typeof WebPushSubscribeRequestSchema>;
+
+export interface WebPushArrivalNotificationPayload {
+  title: string;
+  body: string;
+  routeId: string;
+  routeCode: string;
+  stopId: string;
+  stopName: string;
+  vehicleId: string;
+  economicNumber: string;
+  etaSeconds: number;
+  emittedAt: string;
+}
+
+export const SendCitizenPhoneOtpSchema = z.object({
+  phoneE164: z.string().min(10).max(20),
+  channel: z.enum(['WHATSAPP', 'SMS']).default('WHATSAPP'),
+});
+export type SendCitizenPhoneOtpRequest = z.infer<typeof SendCitizenPhoneOtpSchema>;
+
+export const VerifyCitizenPhoneOtpSchema = z.object({
+  phoneE164: z.string().min(10).max(20),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type VerifyCitizenPhoneOtpRequest = z.infer<typeof VerifyCitizenPhoneOtpSchema>;
+
+export const DispatchSharedTripMessageSchema = z.object({
+  shareToken: z.string().min(6).max(64),
+  recipientPhoneE164: z.string().min(10).max(20),
+  channel: z.enum(['WHATSAPP', 'SMS']).default('WHATSAPP'),
+  publicTrackingBaseUrl: z.string().url().default('https://app.edenmovilidad.mx/viaje'),
+});
+export type DispatchSharedTripMessageRequest = z.infer<typeof DispatchSharedTripMessageSchema>;
+
+// ============================================================================
+// 17. FASE 8A — CORTE, CONCILIACIÓN Y LIQUIDACIÓN DIARIA A CONCESIONARIAS (ERP)
+// ============================================================================
+
+export interface ErpSettlementRouteBreakdown {
+  routeCode: string;
+  qrTripsCount: number;
+  nfcTripsCount: number;
+  grossMinorMxn: number;
+}
+
+export interface ErpSettlementPreview {
+  organizationId: string;
+  organizationName: string;
+  periodDate: string; // YYYY-MM-DD
+  eligibleTransactionsCount: number;
+  qrTripsCount: number;
+  nfcTripsCount: number;
+  refundsCount: number;
+  grossFaresMinorMxn: number;
+  refundsMinorMxn: number;
+  netFaresBeforeFeesMinorMxn: number;
+  pspClearingFeeBps: number; // ej. 185 = 1.85%
+  pspClearingFeeMinorMxn: number;
+  platformTechReserveBps: number; // ej. 65 = 0.65%
+  platformTechReserveMinorMxn: number;
+  netPayableMinorMxn: number;
+  currency: 'MXN';
+  doubleEntryBalanced: boolean;
+  eligibleLedgerTxIds: string[];
+  routeBreakdown: ErpSettlementRouteBreakdown[];
+}
+
+export const ExecuteErpSettlementCutoffSchema = z.object({
+  organizationId: z.string().min(3).max(80).optional(),
+  periodDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  idempotencyKey: z.string().min(8).max(128),
+  destinationClabeMasked: z.string().min(4).max(32).default('012180******9842'),
+  notes: z.string().max(300).optional(),
+});
+export type ExecuteErpSettlementCutoffRequest = z.infer<
+  typeof ExecuteErpSettlementCutoffSchema
+>;
+
+export interface ConcessionaireSettlementRecord extends ErpSettlementPreview {
+  id: string;
+  folio: string;
+  idempotencyKey: string;
+  payoutLedgerTxId: string;
+  destinationClabeMasked: string;
+  speiTrackingKey: string;
+  status: 'SETTLED_DISPERSED';
+  executedByUserId: string;
+  executedByRole: UserRole;
+  notes: string | null;
+  settlementHashSha256: string;
+  createdAt: string;
 }

@@ -292,6 +292,54 @@ CREATE POLICY tenant_isolation_cfdi_rls ON cfdi_invoices
         )
     );
 
+-- Fase 7C y Fase 8A: Suscripciones Web Push VAPID y Liquidaciones Financieras ERP con RLS Estricto
+CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+    id                  TEXT PRIMARY KEY,
+    endpoint            TEXT NOT NULL,
+    p256dh              TEXT NOT NULL,
+    auth_secret         TEXT NOT NULL,
+    stop_id             VARCHAR(80) NOT NULL,
+    route_id            TEXT NOT NULL REFERENCES routes(id),
+    threshold_seconds   INTEGER NOT NULL DEFAULT 180,
+    citizen_alias       VARCHAR(80),
+    active              BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_web_push_route_active ON web_push_subscriptions(route_id) WHERE active = TRUE;
+
+CREATE TABLE IF NOT EXISTS concessionaire_settlements (
+    id                      TEXT PRIMARY KEY,
+    folio                   VARCHAR(48) NOT NULL UNIQUE,
+    idempotency_key         VARCHAR(140) NOT NULL UNIQUE,
+    organization_id         TEXT NOT NULL REFERENCES organizations(id),
+    period_date             DATE NOT NULL,
+    net_payable_minor_mxn   BIGINT NOT NULL CHECK (net_payable_minor_mxn > 0),
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload_json            JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_settlements_org_date ON concessionaire_settlements(organization_id, period_date DESC);
+
+ALTER TABLE concessionaire_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE concessionaire_settlements FORCE ROW LEVEL SECURITY;
+
+-- INVARIANTE 1: Bloqueo SQL RLS total ante MunicipalAuthority para liquidaciones financieras privadas
+DROP POLICY IF EXISTS erp_private_settlements_rls ON concessionaire_settlements;
+CREATE POLICY erp_private_settlements_rls ON concessionaire_settlements
+    USING (
+        current_setting('app.current_role', true) = 'StateAuthority'
+        OR (
+            current_setting('app.current_role', true) IN ('ConcessionaireAdmin', 'FleetSupervisor')
+            AND NULLIF(current_setting('app.organization_id', true), '') IS NOT NULL
+            AND organization_id = current_setting('app.organization_id', true)
+        )
+    );
+
+CREATE TABLE IF NOT EXISTS erp_settled_tx_links (
+    ledger_tx_id        TEXT PRIMARY KEY REFERENCES ledger_transactions(id),
+    settlement_id       TEXT NOT NULL REFERENCES concessionaire_settlements(id),
+    settled_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Privilegios mínimos para el rol aplicativo NOBYPASSRLS
 GRANT USAGE ON SCHEMA public, audit TO eden_app_runtime;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO eden_app_runtime;

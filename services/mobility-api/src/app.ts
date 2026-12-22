@@ -10,7 +10,9 @@ import {
   CreateSharedTripSchema,
   CreateSosAlertSchema,
   CreateTrustReportSchema,
+  DispatchSharedTripMessageSchema,
   type DynamicTransitPassQr,
+  ExecuteErpSettlementCutoffSchema,
   type ImmutableAuditEvent,
   type Incident,
   type LedgerTransactionEntry,
@@ -24,6 +26,7 @@ import {
   type PublicStopArrival,
   type RouteStopEntry,
   type RouteVariant,
+  SendCitizenPhoneOtpSchema,
   type SharedTripSession,
   type Shift,
   type SosEmergencyRecord,
@@ -37,6 +40,8 @@ import {
   ValidateTransitFareSchema,
   type Vehicle,
   VehicleTypeSchema,
+  VerifyCitizenPhoneOtpSchema,
+  WebPushSubscribeRequestSchema,
 } from '@eden/contracts';
 import {
   ALL_EDOMEX_JURISDICTIONS,
@@ -69,6 +74,7 @@ import {
   verifyPasswordScrypt,
 } from './crypto-auth.ts';
 import { COMMERCIAL_PLANS, DEMO_PROFILES, EdenDatabase } from './db.ts';
+import { ErpConcessionaireSettlementEngine } from './erp-settlements.ts';
 import { ApiProblemError, registerErrorAndCompressionHooks } from './errors.ts';
 import {
   encodeGtfsRtServiceAlertsProtobuf,
@@ -83,6 +89,7 @@ import {
   isPrivilegedMfaRole,
   verifyTotpCodeWithDrift,
 } from './mfa-totp.ts';
+import { MobilityNotificationsGateway } from './notifications-gateway.ts';
 import { PostgresPostgisRlsAdapter } from './postgres-rls-adapter.ts';
 import {
   assertNoRawCardPanOrCvv,
@@ -92,6 +99,7 @@ import {
   type VerifiedPspWebhookFulfillment,
 } from './psp-gateways.ts';
 import { RedisPubSubAdapter } from './redis-pubsub-adapter.ts';
+import { SosEscalationWatchdog } from './sos-escalation-watchdog.ts';
 import { TelemetryAndRealtimeEngine } from './telemetry-hub.ts';
 
 export interface BuildServerOptions {
@@ -103,6 +111,10 @@ export interface BuildServerOptions {
   stripeClient?: StripeGatewayClient;
   conektaClient?: ConektaGatewayClient;
   cfdiEngine?: Cfdi40InvoicingEngine;
+  notificationsGateway?: MobilityNotificationsGateway;
+  sosEscalationThresholdMs?: number;
+  enableSosWatchdogTimer?: boolean;
+  settlementEngine?: ErpConcessionaireSettlementEngine;
 }
 
 async function tryFetchOsrmStreetPolyline(
@@ -142,13 +154,51 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   redisPubSub: RedisPubSubAdapter | null;
   avlIngestor: AvlHardwareIngestor;
   cfdiEngine: Cfdi40InvoicingEngine;
+  notificationsGateway: MobilityNotificationsGateway;
+  sosWatchdog: SosEscalationWatchdog;
+  settlementEngine: ErpConcessionaireSettlementEngine;
   stripeClient: StripeGatewayClient;
   conektaClient: ConektaGatewayClient;
 }> {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 10 * 1024 * 1024 });
+
+  // Configuración CORS/WSS lista para producción Cloud y clientes nativos Android/iOS (apps/driver-mobile-expo APK)
+  const allowedOriginsEnv = (process.env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   await app.register(cors, {
-    origin: true,
+    origin: (origin, cb) => {
+      // Dispositivos móviles físicos (React Native / Expo APK), hardware AVL y webhooks no envían encabezado Origin de navegador
+      if (!origin || allowedOriginsEnv.length === 0) {
+        cb(null, true);
+        return;
+      }
+      if (
+        allowedOriginsEnv.includes('*') ||
+        allowedOriginsEnv.includes(origin) ||
+        origin.startsWith('exp://') ||
+        origin.startsWith('http://localhost:') ||
+        origin.startsWith('http://127.0.0.1:')
+      ) {
+        cb(null, true);
+        return;
+      }
+      cb(new Error('CORS_ORIGIN_NOT_ALLOWED'), false);
+    },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'X-AVL-IMEI',
+      'X-AVL-Token',
+      'Stripe-Signature',
+      'X-Conekta-Signature',
+      'X-Hub-Signature-256',
+    ],
+    exposedHeaders: ['Content-Disposition', 'X-GTFS-Realtime-Version'],
   });
 
   registerErrorAndCompressionHooks(app);
@@ -174,6 +224,20 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   const engine = new TelemetryAndRealtimeEngine(db, security, redisPubSub);
   const avlIngestor = new AvlHardwareIngestor(db, engine);
   const cfdiEngine = opts.cfdiEngine ?? new Cfdi40InvoicingEngine(db);
+  const notificationsGateway =
+    opts.notificationsGateway ?? new MobilityNotificationsGateway(db);
+  const sosWatchdog = new SosEscalationWatchdog(db, engine, {
+    escalationThresholdMs: opts.sosEscalationThresholdMs,
+    autoStartTimer: opts.enableSosWatchdogTimer ?? true,
+  });
+  const settlementEngine =
+    opts.settlementEngine ?? new ErpConcessionaireSettlementEngine(db);
+
+  // Disparo reactivo de alertas Web Push VAPID cuando una unidad entra a <= 3 min de parada suscrita
+  engine.onLiveVehicleUpdated((liveVehicle, inActiveSos) => {
+    void notificationsGateway.evaluateLiveVehicleArrivalPushes(liveVehicle, inActiveSos);
+  });
+
   engine.attachWebSocketUpgrade(app.server);
 
   if (opts.enableCorridorTicker ?? true) {
@@ -181,6 +245,7 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
   }
 
   app.addHook('onClose', async () => {
+    sosWatchdog.stop();
     engine.shutdown();
     if (redisPubSub) {
       await redisPubSub.close().catch(() => {});
@@ -208,6 +273,22 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
         ingestedPointsTotal: engine.ingestedPointsTotal,
         activeWsConnections: engine.activeWsConnections,
       },
+    };
+  });
+
+  app.get('/api/v1/mobile/bootstrap-config', async () => {
+    const routesCount = (
+      db.sqlite.prepare('SELECT COUNT(*) AS c FROM routes').get() as { c: number }
+    ).c;
+    return {
+      platform: 'Eden Movilidad Edomex',
+      publicApiBaseUrl: process.env.PUBLIC_API_BASE_URL || 'http://localhost:4000',
+      publicWsUrl: process.env.PUBLIC_WS_URL || 'ws://localhost:4000/ws/mobility',
+      vapidPublicKey: notificationsGateway.vapid.publicKeyBase64Url,
+      routesCount,
+      supportedModalities: ['MEXIBUS', 'CAMION', 'MICROBUS', 'COMBI', 'TROLEBUS'],
+      compactTelemetryEndpoint: '/api/v1/telemetry/compact',
+      serverTime: new Date().toISOString(),
     };
   });
 
@@ -245,6 +326,12 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       cfdi40Pac: {
         version: '4.0',
         executionMode: cfdiEngine.executionMode,
+      },
+      notifications: {
+        webPushVapidMode: notificationsGateway.webPushExecutionMode,
+        vapidPublicKeyConfigured: Boolean(notificationsGateway.vapid.publicKeyBase64Url),
+        messagingMode: notificationsGateway.messagingExecutionMode,
+        sosEscalationThresholdSeconds: Math.round(sosWatchdog.escalationThresholdMs / 1000),
       },
       pspGateways: {
         stripe: {
@@ -1760,6 +1847,79 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   });
 
+  // ==========================================================================
+  // 5.C FASE 8A — MOTOR DE CORTE, CONCILIACIÓN Y LIQUIDACIÓN DIARIA A CONCESIONARIAS
+  // (Invariante 1: Bloqueo estricto HTTP 403 ante MunicipalAuthority)
+  // ==========================================================================
+
+  app.get('/api/v1/erp/settlements/preview', async (request) => {
+    const actor = requireRole(
+      request,
+      security,
+      ['StateAuthority', 'ConcessionaireAdmin', 'FleetSupervisor'],
+      'Las liquidaciones financieras privadas son exclusivas de la concesionaria titular (LGPDPPSO / Invariante 1).',
+    );
+    const query = z
+      .object({
+        organizationId: z.string().optional(),
+        periodDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+      })
+      .parse(request.query ?? {});
+
+    const preview = settlementEngine.computeSettlementPreview({
+      actor,
+      organizationId: query.organizationId ?? null,
+      periodDate: query.periodDate ?? null,
+    });
+    return { preview };
+  });
+
+  app.get('/api/v1/erp/settlements', async (request) => {
+    const actor = requireRole(
+      request,
+      security,
+      ['StateAuthority', 'ConcessionaireAdmin', 'FleetSupervisor'],
+      'Las autoridades municipales no pueden acceder a liquidaciones financieras empresariales.',
+    );
+    const query = z
+      .object({
+        organizationId: z.string().optional(),
+      })
+      .parse(request.query ?? {});
+
+    return {
+      settlements: settlementEngine.listSettlements(actor, query.organizationId ?? null),
+    };
+  });
+
+  app.get('/api/v1/erp/settlements/:settlementId', async (request) => {
+    const actor = requireRole(
+      request,
+      security,
+      ['StateAuthority', 'ConcessionaireAdmin', 'FleetSupervisor'],
+      'Las autoridades municipales no pueden acceder a actas de liquidación empresarial.',
+    );
+    const { settlementId } = z.object({ settlementId: z.string().min(4) }).parse(request.params);
+    return {
+      settlement: settlementEngine.getSettlementById(actor, settlementId),
+    };
+  });
+
+  app.post('/api/v1/erp/settlements/cutoff', async (request, reply) => {
+    const actor = requireRole(
+      request,
+      security,
+      ['StateAuthority', 'ConcessionaireAdmin'],
+      'Solo la dirección de la concesionaria o supervisión financiera estatal puede cerrar cortes de liquidación.',
+    );
+    const body = ExecuteErpSettlementCutoffSchema.parse(request.body);
+    const result = settlementEngine.executeDailyCutoff(actor, body);
+    return reply.code(result.duplicateAcked ? 200 : 201).send(result);
+  });
+
   // Módulo Gubernamental e Inteligencia Urbana (con divulgación metodológica obligatoria)
   const buildMunicipalReport = (user: AuthenticatedUser, regionFilter?: string): MunicipalMobilityReport => {
     const routes = db.getAllRoutes();
@@ -2260,7 +2420,98 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       .prepare('INSERT INTO shared_trips (share_token, payload_json, created_at) VALUES (?, ?, ?)')
       .run(session.shareToken, JSON.stringify(session), session.createdAt);
 
-    return reply.code(201).send({ sharedTrip: session });
+    const rawShareBody = (request.body ?? {}) as Record<string, unknown>;
+    let messagingDispatch: {
+      delivered: boolean;
+      trackingUrl: string;
+      executionMode: string;
+      outboxId: string;
+    } | null = null;
+    if (
+      typeof rawShareBody.trustedContactPhone === 'string' &&
+      rawShareBody.trustedContactPhone.trim().length >= 10
+    ) {
+      const sent = await notificationsGateway.dispatchSharedTripTrackingLink({
+        shareToken: session.shareToken,
+        recipientPhoneE164: rawShareBody.trustedContactPhone.trim(),
+        channel: rawShareBody.channel === 'SMS' ? 'SMS' : 'WHATSAPP',
+      });
+      messagingDispatch = {
+        delivered: sent.delivered,
+        trackingUrl: sent.trackingUrl,
+        executionMode: sent.executionMode,
+        outboxId: sent.outboxId,
+      };
+    }
+
+    return reply.code(201).send({ sharedTrip: session, messagingDispatch });
+  });
+
+  // ==========================================================================
+  // 6.C FASE 7C — WEB PUSH RFC 8292 VAPID Y WHATSAPP CLOUD API / SMS OTP
+  // ==========================================================================
+
+  app.get('/api/v1/notifications/vapid-public-key', async () => ({
+    publicKey: notificationsGateway.vapid.publicKeyBase64Url,
+    subject: notificationsGateway.vapid.subject,
+    executionMode: notificationsGateway.webPushExecutionMode,
+    contentEncoding: 'aes128gcm',
+  }));
+
+  app.post('/api/v1/notifications/push/subscribe', async (request, reply) => {
+    const body = WebPushSubscribeRequestSchema.parse(request.body);
+    const subscription = notificationsGateway.registerWebPushSubscription(body);
+    return reply.code(201).send({ subscription });
+  });
+
+  app.delete('/api/v1/notifications/push/subscribe/:subscriptionId', async (request) => {
+    const { subscriptionId } = z
+      .object({ subscriptionId: z.string().min(4).max(80) })
+      .parse(request.params);
+    const removed = notificationsGateway.removeWebPushSubscription(subscriptionId);
+    return { removed, subscriptionId };
+  });
+
+  app.post('/api/v1/notifications/otp/send', async (request, reply) => {
+    const body = SendCitizenPhoneOtpSchema.parse(request.body);
+    const sent = await notificationsGateway.sendCitizenPhoneOtp(body);
+    return reply.code(201).send(sent);
+  });
+
+  app.post('/api/v1/notifications/otp/verify', async (request) => {
+    const body = VerifyCitizenPhoneOtpSchema.parse(request.body);
+    return notificationsGateway.verifyCitizenPhoneOtp(body);
+  });
+
+  app.post('/api/v1/notifications/whatsapp/share-trip', async (request, reply) => {
+    const body = DispatchSharedTripMessageSchema.parse(request.body);
+    const dispatched = await notificationsGateway.dispatchSharedTripTrackingLink(body);
+    return reply.code(201).send(dispatched);
+  });
+
+  app.get('/api/v1/notifications/outbox', async (request) => {
+    requireRole(request, security, [
+      'StateAuthority',
+      'ControlCenterOperator',
+      'ConcessionaireAdmin',
+    ]);
+    return {
+      outbox: notificationsGateway.listRecentOutbox(50),
+    };
+  });
+
+  app.get('/api/v1/notifications/webhooks/whatsapp', async (request, reply) => {
+    const q = (request.query ?? {}) as Record<string, string | undefined>;
+    const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'eden_whatsapp_verify_2026';
+    if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === verifyToken) {
+      return reply.type('text/plain').send(q['hub.challenge'] ?? '');
+    }
+    throw new ApiProblemError({
+      status: 403,
+      code: 'WHATSAPP_WEBHOOK_CHALLENGE_REJECTED',
+      title: 'Token de verificación de webhook inválido',
+      detail: 'El parámetro hub.verify_token no coincide.',
+    });
   });
 
   app.get('/api/v1/trips/share/:shareToken', async (request) => {
@@ -2320,12 +2571,21 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       operatorId = activeShift?.operator_id ?? null;
     }
 
+    const rawTrustBody = (request.body ?? {}) as Record<string, unknown>;
+    const otpTokenVerified =
+      typeof rawTrustBody.phoneVerificationToken === 'string' &&
+      notificationsGateway.verifyPhoneVerificationToken(rawTrustBody.phoneVerificationToken);
+    const effectivePhoneVerified = body.reporterPhoneVerified || otpTokenVerified;
+
     // Señales antifraude contextuales (orientan revisión humana; jamás sancionan ni bloquean automáticamente)
     const antiFraudFlags: string[] = [];
+    if (otpTokenVerified) {
+      antiFraudFlags.push('TELEFONO_VERIFICADO_POR_OTP_CRIPTOGRAFICO');
+    }
     let duplicateEvidenceDetected = false;
     let coordinatedClusterDetected = false;
     let gpsContextMatched: boolean | null = null;
-    let score = body.reporterPhoneVerified ? 55 : 40;
+    let score = effectivePhoneVerified ? 55 : 40;
 
     if (body.evidenceHashSha256) {
       const dupEv = db.sqlite
@@ -3336,6 +3596,20 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       const verified = conektaClient.verifyAndParseWebhook(rawBuffer, sig);
       return fulfillVerifiedPspWebhook(verified, rawBuffer);
     });
+
+    webhookScope.post('/api/v1/notifications/webhooks/whatsapp', async (request) => {
+      const rawBuffer = Buffer.isBuffer(request.body)
+        ? request.body
+        : Buffer.from(String(request.body ?? ''), 'utf8');
+      const sigHeader = request.headers['x-hub-signature-256'];
+      const sig = Array.isArray(sigHeader) ? sigHeader[0] : sigHeader;
+      const verified = notificationsGateway.verifyWhatsAppWebhookHmac(rawBuffer, sig);
+      return {
+        received: true,
+        hmacVerified: verified.verified,
+        eventCount: verified.eventCount,
+      };
+    });
   });
 
   // ==========================================================================
@@ -3900,6 +4174,9 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     redisPubSub,
     avlIngestor,
     cfdiEngine,
+    notificationsGateway,
+    sosWatchdog,
+    settlementEngine,
     stripeClient,
     conektaClient,
   };
