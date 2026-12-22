@@ -88,6 +88,9 @@ export class TelemetryAndRealtimeEngine {
   public readonly pubSub: RedisPubSubAdapter | null;
   private readonly remoteActiveSosVehicles = new Set<string>();
   private unsubscribePubSub: (() => void) | null = null;
+  private liveVehicleUpdateListeners: Array<
+    (vehicle: LiveVehicleState, inActiveSos: boolean) => void
+  > = [];
 
   constructor(
     db: EdenDatabase,
@@ -142,6 +145,17 @@ export class TelemetryAndRealtimeEngine {
       this.flushCoalescedVehicleBroadcasts();
     }, 250);
     this.broadcastTimer.unref();
+  }
+
+  public onLiveVehicleUpdated(
+    listener: (vehicle: LiveVehicleState, inActiveSos: boolean) => void,
+  ): () => void {
+    this.liveVehicleUpdateListeners.push(listener);
+    return () => {
+      this.liveVehicleUpdateListeners = this.liveVehicleUpdateListeners.filter(
+        (fn) => fn !== listener,
+      );
+    };
   }
 
   public getEffectiveActiveSosVehicleIds(): Set<string> {
@@ -786,14 +800,22 @@ export class TelemetryAndRealtimeEngine {
           upcomingStops,
         };
 
+        const inSosNow = this.getEffectiveActiveSosVehicleIds().has(vehicle.id);
         this.liveVehicles.set(vehicle.id, liveState);
         prevValidState = liveState;
         this.dirtyVehicleIds.add(vehicle.id);
         this.pubSub?.publish({
           kind: 'VEHICLE_STATE_SYNC',
           vehicle: liveState,
-          inActiveSos: this.getEffectiveActiveSosVehicleIds().has(vehicle.id),
+          inActiveSos: inSosNow,
         });
+        for (const listener of this.liveVehicleUpdateListeners) {
+          try {
+            listener(liveState, inSosNow);
+          } catch {
+            // Aísla observadores externos sin afectar latencia de ingesta GPS
+          }
+        }
 
         latestLiveGuidance = {
           isOnCorridor: !isOffRouteNow,

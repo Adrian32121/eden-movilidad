@@ -538,6 +538,62 @@ export class EdenDatabase {
       CREATE INDEX IF NOT EXISTS ix_cfdi_org ON cfdi_invoices(organization_id);
       CREATE INDEX IF NOT EXISTS ix_cfdi_wallet ON cfdi_invoices(wallet_id);
 
+      CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+        id TEXT PRIMARY KEY,
+        endpoint TEXT NOT NULL,
+        p256dh TEXT NOT NULL,
+        auth_secret TEXT NOT NULL,
+        stop_id TEXT NOT NULL,
+        route_id TEXT NOT NULL,
+        threshold_seconds INTEGER NOT NULL DEFAULT 180,
+        citizen_alias TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ix_webpush_route_active ON web_push_subscriptions(route_id, active);
+
+      CREATE TABLE IF NOT EXISTS citizen_phone_otps (
+        phone_e164 TEXT PRIMARY KEY,
+        code_hash TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        verified INTEGER NOT NULL DEFAULT 0,
+        expires_at_sec INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS verified_citizen_phones (
+        phone_hash TEXT PRIMARY KEY,
+        verified_at TEXT NOT NULL,
+        expires_at_sec INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS notification_outbox (
+        id TEXT PRIMARY KEY,
+        channel TEXT NOT NULL,
+        recipient_ref TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS concessionaire_settlements (
+        id TEXT PRIMARY KEY,
+        folio TEXT NOT NULL UNIQUE,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        organization_id TEXT NOT NULL,
+        period_date TEXT NOT NULL,
+        net_payable_minor_mxn INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ix_settlements_org ON concessionaire_settlements(organization_id, period_date);
+
+      CREATE TABLE IF NOT EXISTS erp_settled_tx_links (
+        ledger_tx_id TEXT PRIMARY KEY,
+        settlement_id TEXT NOT NULL,
+        settled_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS immutable_audit_events (
         event_id INTEGER PRIMARY KEY AUTOINCREMENT,
         occurred_at_utc TEXT NOT NULL,
@@ -1188,6 +1244,36 @@ export class EdenDatabase {
         routeCode: null,
         vehicleEconomic: null,
         pspReference: 'ord_verified_norponiente_202612',
+        status: 'SETTLED',
+        createdAt: now,
+      },
+      {
+        id: 'tx-fare-xin-qr-001',
+        idempotencyKey: 'seed-transit-fare-xinantecatl-qr-001',
+        txType: 'TRANSIT_FARE_QR',
+        debitAccount: 'CITIZEN_WALLET:wallet-citizen-demo',
+        creditAccount: 'CONCESSIONAIRE_CLEARING:org-xinantecatl-toluca',
+        amountMinorMxn: 1400,
+        currency: 'MXN',
+        organizationId: 'org-xinantecatl-toluca',
+        routeCode: 'TOL-01',
+        vehicleEconomic: 'XIN-247',
+        pspReference: null,
+        status: 'SETTLED',
+        createdAt: now,
+      },
+      {
+        id: 'tx-fare-xin-nfc-002',
+        idempotencyKey: 'seed-transit-fare-xinantecatl-nfc-002',
+        txType: 'TRANSIT_FARE_NFC',
+        debitAccount: 'CITIZEN_WALLET:wallet-citizen-demo',
+        creditAccount: 'CONCESSIONAIRE_CLEARING:org-xinantecatl-toluca',
+        amountMinorMxn: 1400,
+        currency: 'MXN',
+        organizationId: 'org-xinantecatl-toluca',
+        routeCode: 'INS-C1',
+        vehicleEconomic: 'XIN-259',
+        pspReference: null,
         status: 'SETTLED',
         createdAt: now,
       },

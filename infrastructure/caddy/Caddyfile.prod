@@ -1,0 +1,99 @@
+# ============================================================================
+# Eden Movilidad — Ingress Cloud Productivo TLS 1.3 + Proxy WSS para APK Android/iOS
+# ============================================================================
+{
+	admin off
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(eden_zero_trust_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
+		-Server
+	}
+	encode zstd gzip
+}
+
+# Endpoint dedicado HTTPS + WSS para dispositivos físicos Android/iOS (apps/driver-mobile-expo APK) y hardware AVL
+{$EDEN_API_MOBILE_DOMAIN:api.localhost} {
+	import eden_zero_trust_headers
+
+	@ws_upgrade {
+		path /ws/*
+	}
+	handle @ws_upgrade {
+		reverse_proxy mobility-api:4000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy mobility-api:4000
+	}
+}
+
+# Consola Estatal SEMOV & ERP Concesionario
+{$EDEN_CONSOLE_DOMAIN:consola.localhost} {
+	import eden_zero_trust_headers
+
+	@backend_routes {
+		path /api/* /ws/*
+	}
+	handle @backend_routes {
+		reverse_proxy mobility-api:4000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv/console
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Cabina Web de Conductores
+{$EDEN_DRIVER_DOMAIN:cabina.localhost} {
+	import eden_zero_trust_headers
+
+	@backend_routes {
+		path /api/* /ws/*
+	}
+	handle @backend_routes {
+		reverse_proxy mobility-api:4000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv/driver
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# App Ciudadana Web + Service Worker VAPID
+{$EDEN_CITIZEN_DOMAIN:movilidad.localhost} {
+	import eden_zero_trust_headers
+
+	@backend_routes {
+		path /api/* /ws/*
+	}
+	handle @backend_routes {
+		reverse_proxy mobility-api:4000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv/citizen
+		try_files {path} /index.html
+		file_server
+	}
+}
