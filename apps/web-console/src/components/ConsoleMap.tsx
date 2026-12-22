@@ -5,7 +5,9 @@ import {
   createEdenFleet3dCustomLayer,
   type EdenFleet3dLayerController,
   enableSubtle3dBuildings,
+  enhanceLuminousMapUnderGlass,
   ensureAerialMexicableLayers,
+  ensureLuminousRouteGlowLayer,
 } from '@eden/ui-3d-fleet';
 import type { ConsoleTheme, DraftRouteStop, MapViewportFocus } from '../types/console.ts';
 
@@ -89,7 +91,9 @@ export function ConsoleMap(props: ConsoleMapProps) {
       }
     }
 
+    enhanceLuminousMapUnderGlass(map, isDark);
     enableSubtle3dBuildings(map, isDark);
+    ensureLuminousRouteGlowLayer(map, 'routes-glow', 'routes-src');
 
     // 1. Trazos terrestres OSRM (excluye Mexicable aéreo)
     if (!map.getLayer('routes-casing')) {

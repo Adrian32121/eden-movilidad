@@ -303,3 +303,95 @@ export function humanizeConfidenceLevel(level: string): string {
   }
 }
 
+export function humanizeAuditAction(actionCode: string): string {
+  switch (actionCode) {
+    case 'AUTH_LOGIN_SUCCESS':
+    case 'AITM_LOGIN_SUCCESS':
+      return 'Acceso verificado';
+    case 'AUTH_TOKEN_REFRESH':
+      return 'Sesión renovada';
+    case 'MFA_TOTP_ENROLLED':
+      return 'Segundo factor MFA activado';
+    case 'MFA_LOGIN_VERIFIED':
+      return 'Código MFA validado';
+    case 'SHIFT_STARTED':
+      return 'Turno iniciado';
+    case 'SHIFT_ENDED':
+    case 'SHIFT_END':
+      return 'Turno finalizado';
+    case 'ROUTE_CREATED':
+    case 'ROUTE_PUBLISHED':
+      return 'Línea publicada';
+    case 'VEHICLE_CREATED':
+    case 'VEHICLE_REGISTERED':
+      return 'Unidad registrada';
+    case 'MAINTENANCE_CREATED':
+    case 'MAINTENANCE_ORDER_CREATED':
+      return 'Orden de taller creada';
+    case 'INCIDENT_CREATED':
+      return 'Aviso vial emitido';
+    case 'SOS_CREATED':
+    case 'SOS_ALERT_CREATED':
+    case 'SOS_ALERT_TRIGGERED':
+      return 'Alerta SOS activada';
+    case 'SOS_UPDATED':
+    case 'SOS_STATUS_UPDATED':
+      return 'Estado SOS actualizado';
+    case 'AVL_DIN1_PANIC_SOS':
+    case 'AVL_SOS_TRIGGERED':
+      return 'Pánico físico AVL recibido';
+    case 'AVL_BATCH_INGESTED':
+    case 'AVL_FRAME_INGESTED':
+      return 'Telemetría AVL procesada';
+    case 'TRUST_CASE_CREATED':
+    case 'TRUST_REPORT_SUBMITTED':
+      return 'Reporte ciudadano recibido';
+    case 'TRUST_CLARIFICATION_ADDED':
+    case 'TRUST_DRIVER_CLARIFICATION':
+      return 'Aclaración de operador';
+    case 'TRUST_CASE_REVIEWED':
+    case 'TRUST_HUMAN_RESOLUTION':
+      return 'Dictamen humano firmado';
+    case 'WALLET_TOPUP':
+    case 'WALLET_TOPUP_PSP':
+    case 'PSP_CHECKOUT_SESSION_CREATED':
+    case 'PSP_WEBHOOK_SETTLED':
+      return 'Recarga digital confirmada';
+    case 'FARE_VALIDATED':
+    case 'TRANSIT_FARE_VALIDATED':
+      return 'Pasaje validado a bordo';
+    case 'FARE_REFUNDED':
+    case 'PAYMENT_REFUNDED':
+      return 'Reembolso aplicado';
+    case 'CFDI40_STAMPED':
+    case 'CFDI40_INVOICE_STAMPED':
+    case 'CFDI_INVOICE_STAMPED':
+      return 'CFDI 4.0 timbrado';
+    default: {
+      if (actionCode.includes('SOS') || actionCode.includes('PANIC')) return 'Alerta SOS registrada';
+      if (actionCode.includes('CFDI')) return 'Comprobante CFDI 4.0';
+      if (actionCode.includes('MFA')) return 'Verificación MFA';
+      if (actionCode.includes('LOGIN') || actionCode.includes('AUTH')) return 'Acceso autenticado';
+      if (actionCode.includes('SHIFT')) return 'Evento de jornada';
+      if (actionCode.includes('TRUST')) return 'Seguimiento de caso';
+      if (actionCode.includes('PAYMENT') || actionCode.includes('FARE') || actionCode.includes('WALLET')) {
+        return 'Movimiento contable';
+      }
+      if (actionCode.includes('AVL') || actionCode.includes('TELEMETRY')) return 'Enlace GPS verificado';
+      return 'Evento operativo registrado';
+    }
+  }
+}
+
+export function auditActionTone(actionCode: string): 'ok' | 'info' | 'warn' | 'critical' {
+  if (actionCode.includes('SOS') || actionCode.includes('PANIC')) return 'critical';
+  if (actionCode.includes('REFUND') || actionCode.includes('INCIDENT') || actionCode.includes('END')) {
+    return 'warn';
+  }
+  if (actionCode.includes('CFDI') || actionCode.includes('SHIFT_START') || actionCode.includes('VERIFIED')) {
+    return 'ok';
+  }
+  return 'info';
+}
+
+

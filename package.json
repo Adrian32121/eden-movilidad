@@ -6,12 +6,14 @@
   "workspaces": [
     "packages/*",
     "services/*",
-    "apps/*"
+    "apps/web-console",
+    "apps/driver-app",
+    "apps/citizen-app"
   ],
   "scripts": {
     "build:packages": "npm run build --workspace=@eden/contracts && npm run build --workspace=@eden/geo-engine && npm run build --workspace=@eden/edomex-catalog && npm run build --workspace=@eden/ui-3d-fleet",
     "build": "npm run build:packages && npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p apps/driver-mobile-expo/tsconfig.json",
     "test": "vitest run",
     "dev:api": "npm run dev --workspace=@eden/mobility-api",
     "dev:console": "npm run dev --workspace=@eden/web-console",
