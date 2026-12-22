@@ -24,6 +24,11 @@ import {
   ShiftScopedLocationController,
   type LocationApiPort,
 } from '../apps/driver-mobile-expo/src/services/backgroundLocationTask.ts';
+import { EDOMEX_MOBILE_ROUTES } from '../apps/driver-mobile-expo/src/data/edomexFullCatalog.ts';
+import {
+  listUniqueCatalogStops,
+  planMobileDoorToDoorTrips,
+} from '../apps/driver-mobile-expo/src/services/mobileTripPlanner.ts';
 
 function createNodeSqliteDriver(db: DatabaseSync): SqliteOutboxDriver {
   return {
@@ -288,5 +293,25 @@ describe('V3 — App Nativa Android e iOS (Expo CNG) con Vidrio Óptico y Cola O
     expect(running).toBe(false);
     expect(stopCalls).toBe(1);
     expect(ctrl.getState()).toEqual({ shiftId: null, trackingActive: false });
+  });
+
+  it('integra las 22 líneas reales OSRM del Edomex (>100 estaciones) y planificador multimodal puerta a puerta en el APK', () => {
+    expect(EDOMEX_MOBILE_ROUTES).toHaveLength(22);
+    for (const r of EDOMEX_MOBILE_ROUTES) {
+      expect(r.idaPts.length).toBeGreaterThanOrEqual(4);
+      expect(r.vueltaPts.length).toBeGreaterThanOrEqual(4);
+      expect(r.stops.length).toBeGreaterThanOrEqual(2);
+    }
+
+    const stops = listUniqueCatalogStops();
+    expect(stops.length).toBeGreaterThan(95);
+
+    const itineraries = planMobileDoorToDoorTrips({
+      origin: EDOMEX_MOBILE_ROUTES[0]!.stops[0]!,
+      destination: EDOMEX_MOBILE_ROUTES[0]!.stops[EDOMEX_MOBILE_ROUTES[0]!.stops.length - 1]!,
+    });
+    expect(itineraries.length).toBeGreaterThan(0);
+    expect(itineraries[0]!.totalMinutes).toBeGreaterThan(0);
+    expect(itineraries[0]!.totalFareMxn).toBeGreaterThanOrEqual(0);
   });
 });

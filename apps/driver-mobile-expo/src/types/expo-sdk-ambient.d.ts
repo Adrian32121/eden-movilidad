@@ -61,6 +61,7 @@ declare module 'react-native' {
 
   export interface ScrollViewProps extends ViewProps {
     horizontal?: boolean;
+    nestedScrollEnabled?: boolean;
     showsHorizontalScrollIndicator?: boolean;
     showsVerticalScrollIndicator?: boolean;
     contentContainerStyle?: StyleProp<ViewStyle>;
@@ -85,6 +86,12 @@ declare module 'react-native' {
   export const Platform: {
     OS: 'android' | 'ios' | 'web';
     select<T>(specifics: { android?: T; ios?: T; default?: T }): T | undefined;
+  };
+
+  export const PanResponder: {
+    create(config: Record<string, (...args: any[]) => any>): {
+      panHandlers: Record<string, unknown>;
+    };
   };
 
   export const StyleSheet: {
