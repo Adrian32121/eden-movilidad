@@ -581,3 +581,18 @@ select option {
     scroll-behavior: auto !important;
   }
 }
+
+html[data-font-scale='large'] {
+  font-size: 112%;
+}
+
+html[data-font-scale='xl'] {
+  font-size: 122%;
+}
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}

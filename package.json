@@ -16,6 +16,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p apps/driver-mobile-expo/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "audit:invariants": "node infrastructure/scripts/audit-invariant5.mjs",
+    "smoke:apk": "node infrastructure/scripts/smoke-test-cloud-apk.mjs",
     "dev:api": "npm run dev --workspace=@eden/mobility-api",
     "dev:console": "npm run dev --workspace=@eden/web-console",
     "dev:driver": "npm run dev --workspace=@eden/driver-app",

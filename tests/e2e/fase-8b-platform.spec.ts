@@ -82,11 +82,20 @@ test.describe('Fase 8B — E2E Visual, Color Dinámico, Liquidaciones ERP, QR Ed
     await page.waitForTimeout(800);
     await expect(page.getByText(/Aviso activo/i)).toBeVisible();
 
-    // Probar pestaña Seguridad (OTP + WhatsApp/SMS TRK-*)
+    // Probar pestaña Seguridad (Confirmar mi celular + WhatsApp/SMS TRK-*)
     await page.getByRole('tab', { name: 'Seguridad' }).click();
     await page.waitForTimeout(400);
-    await expect(page.getByText('Verificación telefónica OTP')).toBeVisible();
+    await expect(page.getByText('Confirmar mi celular')).toBeVisible();
     await expect(page.getByText('Viaje compartido')).toBeVisible();
+
+    // Probar nuevo Centro de Ajustes (Modo Claro / Oscuro, Tamaño de letra, Lugares rápidos)
+    await page.getByRole('button', { name: 'Abrir ajustes' }).click();
+    await expect(page.getByRole('dialog', { name: /Ajustes y personalización/i })).toBeVisible();
+    await page.getByRole('button', { name: /Claro/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'solar');
+    await page.getByRole('button', { name: /Oscuro/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+    await page.getByRole('button', { name: 'Cerrar ajustes' }).click();
   });
 
   test('2. Aislamiento Municipal vs ERP Liquidaciones + corte SETL-* y CFDI 4.0', async ({

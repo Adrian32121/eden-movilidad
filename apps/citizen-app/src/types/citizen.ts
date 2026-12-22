@@ -73,6 +73,10 @@ export interface TriggeredArrivalAlert {
   triggeredAt: string;
 }
 
+export type CivicThemePreference = 'night' | 'solar' | 'auto';
+export type CivicFontScaleChoice = 'normal' | 'large' | 'xl';
+export type CivicTravelPriority = 'fastest' | 'less_walking' | 'cheapest';
+
 export interface CitizenPreferences {
   passengerAlias: string;
   trustedContactName: string;
@@ -82,6 +86,17 @@ export interface CitizenPreferences {
   lowDataMode: boolean;
   schematicOnlyInLowData: boolean;
   arrivalSoundEnabled: boolean;
+  themePreference: CivicThemePreference;
+  fontScale: CivicFontScaleChoice;
+  reducedMotion: boolean;
+  travelPriority: CivicTravelPriority;
+  alertMinutesBefore: 3 | 5 | 10;
+  voiceAnnouncements: boolean;
+  showLiveUnitsOnMap: boolean;
+  silentEmergencyMode: boolean;
+  homePlace: GeoPointSelection | null;
+  workPlace: GeoPointSelection | null;
+  schoolPlace: GeoPointSelection | null;
 }
 
 export interface WalletOverview {

@@ -40,6 +40,10 @@ export class SosEscalationWatchdog {
     }
   }
 
+  public get isRunning(): boolean {
+    return this.timer !== null;
+  }
+
   public start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => {

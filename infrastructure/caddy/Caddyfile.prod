@@ -13,6 +13,8 @@
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
+		X-Permitted-Cross-Domain-Policies "none"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
 		-Server
@@ -26,15 +28,24 @@
 
 	@ws_upgrade {
 		path /ws/*
+		header Connection *Upgrade*
+		header Upgrade websocket
 	}
 	handle @ws_upgrade {
 		reverse_proxy mobility-api:4000 {
 			flush_interval -1
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote_host}
 		}
 	}
 
 	handle {
-		reverse_proxy mobility-api:4000
+		reverse_proxy mobility-api:4000 {
+			health_uri /api/v1/health/ready
+			health_interval 15s
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote_host}
+		}
 	}
 }
 

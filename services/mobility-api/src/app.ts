@@ -19,6 +19,7 @@ import {
   type LocalCommercialPromotion,
   LoginRequestSchema,
   type MaintenanceOrderRecord,
+  MobilePushRegisterRequestSchema,
   type MunicipalMobilityReport,
   type Operator,
   type OrganizationLicenseState,
@@ -31,12 +32,16 @@ import {
   type Shift,
   type SosEmergencyRecord,
   StartShiftRequestSchema,
+  type SystemReadinessReport,
   TelemetryBatchRequestSchema,
   type TransitRoute,
   TrustCaseStatusSchema,
   type TrustSafetyCase,
   type UnderservedZoneFinding,
   type UserRole,
+  ValidateTransitFareBatchRequestSchema,
+  type ValidateTransitFareBatchItemResult,
+  type ValidateTransitFareBatchResponse,
   ValidateTransitFareSchema,
   type Vehicle,
   VehicleTypeSchema,
@@ -179,6 +184,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
         allowedOriginsEnv.includes('*') ||
         allowedOriginsEnv.includes(origin) ||
         origin.startsWith('exp://') ||
+        origin.startsWith('capacitor://') ||
+        origin.startsWith('ionic://') ||
         origin.startsWith('http://localhost:') ||
         origin.startsWith('http://127.0.0.1:')
       ) {
@@ -192,6 +199,8 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       'Content-Type',
       'Authorization',
       'Accept',
+      'X-Device-Id',
+      'X-Idempotency-Key',
       'X-AVL-IMEI',
       'X-AVL-Token',
       'Stripe-Signature',
@@ -276,6 +285,89 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     };
   });
 
+  app.get('/api/v1/health/ready', async (_request, reply) => {
+    let dbHealthy = false;
+    let routesCount = 0;
+    try {
+      const probe = db.sqlite.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+      routesCount = (
+        db.sqlite.prepare('SELECT COUNT(*) AS c FROM routes').get() as { c: number }
+      ).c;
+      dbHealthy = probe?.ok === 1 && routesCount > 0;
+    } catch {
+      dbHealthy = false;
+    }
+
+    const redisMode = redisPubSub?.mode ?? 'IN_MEMORY_FALLBACK';
+    const redisConfiguredExternal = Boolean(process.env.REDIS_URL?.trim());
+    const redisConnected =
+      redisMode === 'REDIS_RESP_TCP' ? Boolean(redisPubSub?.isRedisConnected) : true;
+    const redisHealthy = redisConfiguredExternal
+      ? Boolean(redisPubSub?.isRedisConnected)
+      : true;
+
+    let ed25519QrVerificationOk = false;
+    let vapidPublicKeyBytes = 0;
+    try {
+      const nowMs = Date.now();
+      const probePass = security.signTransitPassQr({
+        passId: 'probe-ready',
+        walletId: 'wallet-ready-probe',
+        nonce: 'readyprobe0001',
+        maxFareMinorMxn: 1200,
+        offlineAllowed: true,
+        issuedAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + 60_000).toISOString(),
+      });
+      const verifiedProbe = security.verifyTransitPassQr(probePass.qrPayload);
+      ed25519QrVerificationOk =
+        verifiedProbe.validSignature && verifiedProbe.claims?.n === 'readyprobe0001';
+      vapidPublicKeyBytes = Buffer.from(
+        notificationsGateway.vapid.publicKeyBase64Url,
+        'base64url',
+      ).byteLength;
+    } catch {
+      ed25519QrVerificationOk = false;
+    }
+    const cryptoHealthy = ed25519QrVerificationOk && vapidPublicKeyBytes === 65;
+
+    const watchdogActive = sosWatchdog.isRunning;
+    const watchdogHealthy =
+      (opts.enableSosWatchdogTimer === false ? true : watchdogActive) &&
+      sosWatchdog.escalationThresholdMs > 0;
+
+    const allReady = dbHealthy && redisHealthy && cryptoHealthy && watchdogHealthy;
+    const report: SystemReadinessReport = {
+      status: allReady ? 'ready' : 'degraded',
+      service: 'eden-mobility-api',
+      timestamp: new Date().toISOString(),
+      checks: {
+        database: {
+          healthy: dbHealthy,
+          driver: pgAdapter ? 'postgres-17-postgis-3.5' : 'node-sqlite-wal',
+          routesCount,
+        },
+        redisPubSub: {
+          healthy: redisHealthy,
+          mode: redisMode,
+          connected: redisConnected,
+        },
+        cryptoEd25519AndVapid: {
+          healthy: cryptoHealthy,
+          ed25519QrVerificationOk,
+          vapidPublicKeyBytes,
+        },
+        sosWatchdog60s: {
+          healthy: watchdogHealthy,
+          active: watchdogActive,
+          escalationThresholdMs: sosWatchdog.escalationThresholdMs,
+        },
+      },
+    };
+
+    return reply.code(allReady ? 200 : 503).send(report);
+  });
+
   app.get('/api/v1/mobile/bootstrap-config', async () => {
     const routesCount = (
       db.sqlite.prepare('SELECT COUNT(*) AS c FROM routes').get() as { c: number }
@@ -287,7 +379,10 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
       vapidPublicKey: notificationsGateway.vapid.publicKeyBase64Url,
       routesCount,
       supportedModalities: ['MEXIBUS', 'CAMION', 'MICROBUS', 'COMBI', 'TROLEBUS'],
+      readinessEndpoint: '/api/v1/health/ready',
       compactTelemetryEndpoint: '/api/v1/telemetry/compact',
+      mobilePushRegisterEndpoint: '/api/v1/notifications/mobile/register',
+      offlineFareBatchEndpoint: '/api/v1/payments/validate/batch',
       serverTime: new Date().toISOString(),
     };
   });
@@ -2472,6 +2567,20 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     return { removed, subscriptionId };
   });
 
+  app.post('/api/v1/notifications/mobile/register', async (request, reply) => {
+    const body = MobilePushRegisterRequestSchema.parse(request.body);
+    const registration = notificationsGateway.registerMobilePushDevice(body);
+    return reply.code(201).send({ registration });
+  });
+
+  app.delete('/api/v1/notifications/mobile/register/:registrationId', async (request) => {
+    const { registrationId } = z
+      .object({ registrationId: z.string().min(4).max(80) })
+      .parse(request.params);
+    const removed = notificationsGateway.removeMobilePushDevice(registrationId);
+    return { removed, registrationId };
+  });
+
   app.post('/api/v1/notifications/otp/send', async (request, reply) => {
     const body = SendCitizenPhoneOtpSchema.parse(request.body);
     const sent = await notificationsGateway.sendCitizenPhoneOtp(body);
@@ -3158,6 +3267,298 @@ export async function buildServer(opts: BuildServerOptions = {}): Promise<{
     }
 
     return { duplicateAcked: false, receipt: tx };
+  });
+
+  // ==========================================================================
+  // 8.B FASE 9A — DRENADO IDEMPOTENTE DE PASAJES QR/NFC COBRADOS SIN RED (APK WAL -> ERP)
+  // ==========================================================================
+
+  app.post('/api/v1/payments/validate/batch', async (request) => {
+    const actor = resolveOptionalUser(request, security);
+    // INVARIANTE 1: Bloqueo estricto HTTP 403 ante MunicipalAuthority y cuentas públicas Citizen
+    if (actor && (actor.role === 'MunicipalAuthority' || actor.role === 'Citizen')) {
+      throw new ApiProblemError({
+        status: 403,
+        code: 'MUNICIPAL_FARE_BATCH_FORBIDDEN',
+        title: 'Recaudación privada de concesionarias restringida (Invariante 1)',
+        detail:
+          'Las autoridades municipales y usuarios ciudadanos no están autorizados para sincronizar ni intervenir lotes financieros de pasajes.',
+      });
+    }
+
+    const body = ValidateTransitFareBatchRequestSchema.parse(request.body);
+
+    const primaryVehRow = db.sqlite
+      .prepare('SELECT payload_json FROM vehicles WHERE id = ?')
+      .get(body.vehicleId) as { payload_json: string } | undefined;
+    const primaryVeh = primaryVehRow
+      ? (JSON.parse(primaryVehRow.payload_json) as Vehicle)
+      : null;
+
+    if (
+      actor &&
+      actor.role !== 'StateAuthority' &&
+      actor.role !== 'ControlCenterOperator' &&
+      actor.organizationId &&
+      primaryVeh?.organizationId &&
+      actor.organizationId !== primaryVeh.organizationId
+    ) {
+      throw new ApiProblemError({
+        status: 403,
+        code: 'FARE_BATCH_CROSS_TENANT_FORBIDDEN',
+        title: 'Aislamiento multiempresa en recaudación a bordo',
+        detail: 'No está autorizado para sincronizar cobros de una unidad perteneciente a otra concesionaria.',
+      });
+    }
+
+    const results: ValidateTransitFareBatchItemResult[] = [];
+    let settledCount = 0;
+    let duplicateIdempotentCount = 0;
+    let rejectedReplayCount = 0;
+    let rejectedSignatureCount = 0;
+    let rejectedOtherCount = 0;
+    let settledGrossMinorMxn = 0;
+
+    const nowMs = Date.now();
+    const maxOfflineDriftMs = 72 * 3600_000; // Ventana máxima de reconexión tras zona rural sin señal (72 h)
+
+    for (const item of body.items) {
+      const existing = db.sqlite
+        .prepare('SELECT payload_json FROM ledger_transactions WHERE idempotency_key = ?')
+        .get(item.idempotencyKey) as { payload_json: string } | undefined;
+
+      if (existing) {
+        const prevTx = JSON.parse(existing.payload_json) as LedgerTransactionEntry;
+        duplicateIdempotentCount++;
+        results.push({
+          idempotencyKey: item.idempotencyKey,
+          status: 'DUPLICATE_IDEMPOTENT',
+          duplicateAcked: true,
+          receipt: prevTx,
+          errorCode: null,
+          humanMessage: 'Pasaje ya registrado previamente sin cobro doble.',
+        });
+        continue;
+      }
+
+      let walletId = 'wallet-citizen-demo';
+      let qrNonceToConsume: string | null = null;
+
+      if (item.mediaType === 'QR_DYNAMIC') {
+        const verified = security.verifyTransitPassQr(item.qrPayloadOrCardUid);
+        if (!verified.validSignature || !verified.claims) {
+          rejectedSignatureCount++;
+          results.push({
+            idempotencyKey: item.idempotencyKey,
+            status: 'REJECTED_INVALID_SIGNATURE',
+            duplicateAcked: false,
+            receipt: null,
+            errorCode: 'INVALID_QR_SIGNATURE',
+            humanMessage: 'El pase QR no es auténtico o fue alterado.',
+          });
+          continue;
+        }
+
+        const capturedMs = item.capturedAtIso ? Date.parse(item.capturedAtIso) : Number.NaN;
+        const referenceCheckMs =
+          item.validatedOffline &&
+          Number.isFinite(capturedMs) &&
+          capturedMs <= nowMs + 60_000 &&
+          nowMs - capturedMs <= maxOfflineDriftMs
+            ? capturedMs
+            : nowMs;
+
+        if (Date.parse(verified.claims.e) < referenceCheckMs) {
+          rejectedOtherCount++;
+          results.push({
+            idempotencyKey: item.idempotencyKey,
+            status: 'REJECTED_POLICY',
+            duplicateAcked: false,
+            receipt: null,
+            errorCode: 'EXPIRED_QR_PASS',
+            humanMessage: 'El pase QR ya estaba vencido al momento de escanearse.',
+          });
+          continue;
+        }
+
+        if (item.fareMinorMxn > verified.claims.m) {
+          rejectedOtherCount++;
+          results.push({
+            idempotencyKey: item.idempotencyKey,
+            status: 'REJECTED_POLICY',
+            duplicateAcked: false,
+            receipt: null,
+            errorCode: 'FARE_EXCEEDS_QR_CAP',
+            humanMessage: 'La tarifa supera el monto autorizado en el pase QR.',
+          });
+          continue;
+        }
+
+        if (item.validatedOffline && verified.claims.o !== 1) {
+          rejectedOtherCount++;
+          results.push({
+            idempotencyKey: item.idempotencyKey,
+            status: 'REJECTED_POLICY',
+            duplicateAcked: false,
+            receipt: null,
+            errorCode: 'OFFLINE_NOT_ALLOWED_ON_PASS',
+            humanMessage: 'Este pase requiere conexión activa al momento de abordar.',
+          });
+          continue;
+        }
+
+        const usedNonce = db.sqlite
+          .prepare('SELECT nonce FROM consumed_qr_nonces WHERE nonce = ?')
+          .get(verified.claims.n);
+        if (usedNonce) {
+          rejectedReplayCount++;
+          results.push({
+            idempotencyKey: item.idempotencyKey,
+            status: 'REJECTED_REPLAY_NONCE',
+            duplicateAcked: false,
+            receipt: null,
+            errorCode: 'QR_NONCE_ALREADY_CONSUMED',
+            humanMessage: 'Pase QR repetido bloqueado (ya fue usado antes).',
+          });
+          continue;
+        }
+
+        walletId = verified.claims.w;
+        qrNonceToConsume = verified.claims.n;
+      }
+
+      const wallet = db.sqlite
+        .prepare('SELECT balance_minor_mxn, offline_trips_used FROM wallets WHERE wallet_id = ?')
+        .get(walletId) as { balance_minor_mxn: number; offline_trips_used: number } | undefined;
+
+      if (!wallet || wallet.balance_minor_mxn < item.fareMinorMxn) {
+        rejectedOtherCount++;
+        results.push({
+          idempotencyKey: item.idempotencyKey,
+          status: 'REJECTED_INSUFFICIENT_FUNDS',
+          duplicateAcked: false,
+          receipt: null,
+          errorCode: 'INSUFFICIENT_BALANCE',
+          humanMessage: 'Saldo insuficiente en la billetera del pasajero.',
+        });
+        continue;
+      }
+
+      if (item.validatedOffline && item.fareMinorMxn > 2500) {
+        rejectedOtherCount++;
+        results.push({
+          idempotencyKey: item.idempotencyKey,
+          status: 'REJECTED_POLICY',
+          duplicateAcked: false,
+          receipt: null,
+          errorCode: 'OFFLINE_ANTIFRAUD_LIMIT_EXCEEDED',
+          humanMessage: 'Tarifa superior al límite permitido sin conexión.',
+        });
+        continue;
+      }
+
+      const vehRow = db.sqlite
+        .prepare('SELECT payload_json FROM vehicles WHERE id = ?')
+        .get(item.vehicleId) as { payload_json: string } | undefined;
+      const routeRow = db.sqlite
+        .prepare('SELECT code FROM routes WHERE id = ?')
+        .get(item.routeId) as { code: string } | undefined;
+      const veh = vehRow ? (JSON.parse(vehRow.payload_json) as Vehicle) : primaryVeh;
+
+      const txIso = new Date().toISOString();
+      const tx: LedgerTransactionEntry = {
+        id: `tx-${randomUUID().slice(0, 12)}`,
+        idempotencyKey: item.idempotencyKey,
+        txType: item.mediaType === 'QR_DYNAMIC' ? 'TRANSIT_FARE_QR' : 'TRANSIT_FARE_NFC',
+        debitAccount: `CITIZEN_WALLET:${walletId}`,
+        creditAccount: `CONCESSIONAIRE_CLEARING:${veh?.organizationId ?? 'org-sitramytem'}`,
+        amountMinorMxn: item.fareMinorMxn,
+        currency: 'MXN',
+        organizationId: veh?.organizationId ?? 'org-sitramytem',
+        routeCode: routeRow?.code ?? item.routeId,
+        vehicleEconomic: veh?.economicNumber ?? item.vehicleId,
+        pspReference: null,
+        status: 'SETTLED',
+        createdAt: txIso,
+      };
+
+      db.sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        if (qrNonceToConsume) {
+          db.sqlite
+            .prepare('INSERT INTO consumed_qr_nonces (nonce, wallet_id, consumed_at) VALUES (?, ?, ?)')
+            .run(qrNonceToConsume, walletId, txIso);
+        }
+        db.sqlite
+          .prepare(
+            'UPDATE wallets SET balance_minor_mxn = balance_minor_mxn - ?, updated_at = ? WHERE wallet_id = ?',
+          )
+          .run(item.fareMinorMxn, txIso, walletId);
+        db.sqlite
+          .prepare(
+            'INSERT INTO ledger_transactions (id, idempotency_key, organization_id, amount_minor_mxn, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .run(
+            tx.id,
+            tx.idempotencyKey,
+            tx.organizationId,
+            tx.amountMinorMxn,
+            tx.createdAt,
+            JSON.stringify(tx),
+          );
+        db.sqlite.exec('COMMIT');
+      } catch (err) {
+        db.sqlite.exec('ROLLBACK');
+        throw err;
+      }
+
+      settledCount++;
+      settledGrossMinorMxn += item.fareMinorMxn;
+      results.push({
+        idempotencyKey: item.idempotencyKey,
+        status: 'SETTLED',
+        duplicateAcked: false,
+        receipt: tx,
+        errorCode: null,
+        humanMessage: 'Pasaje confirmado y abonado al corte de la ruta.',
+      });
+    }
+
+    if (settledCount > 0) {
+      db.appendAuditEvent({
+        actorUserId: actor?.id ?? `DEVICE:${body.deviceId}`,
+        actorRole: actor?.role ?? 'Driver',
+        organizationId: primaryVeh?.organizationId ?? actor?.organizationId ?? null,
+        actionCode: 'OFFLINE_FARE_BATCH_DRAINED',
+        targetEntityType: 'FARE_BATCH',
+        targetEntityId: body.batchIdempotencyKey,
+        summary: {
+          vehicleId: body.vehicleId,
+          settledCount,
+          settledGrossMinorMxn,
+          rejectedReplayCount,
+        },
+      });
+    }
+
+    const response: ValidateTransitFareBatchResponse = {
+      batchIdempotencyKey: body.batchIdempotencyKey,
+      deviceId: body.deviceId,
+      vehicleId: body.vehicleId,
+      processedAt: new Date().toISOString(),
+      summary: {
+        totalCount: body.items.length,
+        settledCount,
+        duplicateIdempotentCount,
+        rejectedReplayCount,
+        rejectedSignatureCount,
+        rejectedOtherCount,
+        settledGrossMinorMxn,
+      },
+      results,
+    };
+
+    return response;
   });
 
   app.post('/api/v1/payments/refund/:txId', async (request) => {
