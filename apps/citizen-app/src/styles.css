@@ -12,78 +12,83 @@
   --route-accent-end: #2dd4bf;
   --route-accent-ink: #041016;
 
-  /* Vidrio Óptico Luminoso Solar Translúcido */
-  --surface-canvas: #e6eef4;
+  /* Vidrio Óptico Cuarzo Limpio (Modo Claro / Día) */
+  --surface-canvas: #edf3f8;
   --surface-panel: rgba(255, 255, 255, 0.42);
-  --surface-elevated: rgba(255, 255, 255, 0.28);
-  --surface-muted: rgba(255, 255, 255, 0.34);
+  --surface-elevated: rgba(255, 255, 255, 0.34);
+  --surface-muted: rgba(255, 255, 255, 0.38);
   --glass-bg: linear-gradient(
-    145deg,
+    152deg,
     rgba(255, 255, 255, 0.46) 0%,
-    rgba(241, 247, 252, 0.34) 100%
+    rgba(248, 252, 255, 0.34) 55%,
+    rgba(238, 246, 253, 0.30) 100%
   );
-  --glass-nested-bg: rgba(255, 255, 255, 0.30);
-  --glass-input-bg: rgba(255, 255, 255, 0.32);
-  --glass-input-hover: rgba(255, 255, 255, 0.48);
-  --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-border-active: rgba(var(--route-accent-rgb), 0.62);
+  --glass-nested-bg: rgba(255, 255, 255, 0.42);
+  --glass-input-bg: rgba(255, 255, 255, 0.46);
+  --glass-input-hover: rgba(255, 255, 255, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.84);
+  --glass-border-active: rgba(var(--route-accent-rgb), 0.60);
   --glass-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.28),
-    0 20px 48px -12px rgba(15, 23, 42, 0.22);
-  --border-subtle: rgba(15, 23, 42, 0.13);
-  --border-strong: rgba(15, 23, 42, 0.22);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.55),
+    0 18px 42px -12px rgba(15, 23, 42, 0.14);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.15);
   --ink-primary: #070d16;
   --ink-secondary: #1e293b;
   --ink-muted: #475569;
   --option-bg: #ffffff;
   --accent-eden: var(--route-accent);
   --accent-eden-hover: var(--route-accent-end);
-  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.18);
+  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.16);
   --accent-eden-contrast: var(--route-accent-ink);
   --status-warning: #b45309;
-  --status-warning-bg: rgba(217, 119, 6, 0.18);
+  --status-warning-bg: rgba(217, 119, 6, 0.16);
   --status-critical: #e5484d;
-  --status-critical-bg: rgba(229, 72, 77, 0.16);
-  --glass-text-shadow: 0 1px 1px rgba(255, 255, 255, 0.42);
+  --status-critical-bg: rgba(229, 72, 77, 0.15);
+  --glass-text-shadow: none;
+  --glass-backdrop-brightness: 1.04;
   color-scheme: light;
 }
 
 [data-theme='night'] {
-  /* Cristal Óptico Nocturno Azul-Pizarra Profundo (0.30 - 0.38 alfa, calles neón desenfocadas detrás) */
-  --surface-canvas: #08101c;
-  --surface-panel: rgba(16, 25, 39, 0.36);
-  --surface-elevated: rgba(255, 255, 255, 0.06);
+  /* Cristal Óptico Puro y Limpio (Modo Noche — refracción clara con bisel especular frío) */
+  --surface-canvas: #0b1524;
+  --surface-panel: rgba(30, 46, 68, 0.30);
+  --surface-elevated: rgba(255, 255, 255, 0.065);
   --surface-muted: rgba(255, 255, 255, 0.09);
   --glass-bg: linear-gradient(
-    155deg,
-    rgba(22, 34, 52, 0.42) 0%,
-    rgba(13, 22, 36, 0.34) 100%
+    152deg,
+    rgba(226, 240, 255, 0.15) 0%,
+    rgba(34, 52, 78, 0.28) 42%,
+    rgba(16, 27, 44, 0.24) 100%
   );
-  --glass-nested-bg: rgba(255, 255, 255, 0.055);
-  --glass-input-bg: rgba(255, 255, 255, 0.075);
-  --glass-input-hover: rgba(255, 255, 255, 0.12);
-  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-nested-bg: rgba(255, 255, 255, 0.058);
+  --glass-input-bg: rgba(255, 255, 255, 0.072);
+  --glass-input-hover: rgba(255, 255, 255, 0.115);
+  --glass-border: rgba(226, 240, 255, 0.24);
   --glass-border-active: rgba(var(--route-accent-rgb), 0.62);
   --glass-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 0 rgba(var(--route-accent-rgb), 0.10),
-    0 24px 56px -14px rgba(2, 6, 18, 0.72);
-  --border-subtle: rgba(255, 255, 255, 0.11);
-  --border-strong: rgba(255, 255, 255, 0.20);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.38),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
+    0 20px 46px -14px rgba(2, 8, 22, 0.50);
+  --border-subtle: rgba(255, 255, 255, 0.095);
+  --border-strong: rgba(255, 255, 255, 0.16);
   --ink-primary: #f8fafc;
-  --ink-secondary: #c9d6e5;
-  --ink-muted: #93a4ba;
-  --option-bg: #0c1524;
+  --ink-secondary: #d4e0ed;
+  --ink-muted: #9fb0c4;
+  --option-bg: #0e192b;
   --accent-eden: var(--route-accent);
   --accent-eden-hover: var(--route-accent-end);
-  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.20);
+  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.18);
   --accent-eden-contrast: var(--route-accent-ink);
   --status-warning: #fbbf24;
-  --status-warning-bg: rgba(245, 158, 11, 0.20);
+  --status-warning-bg: rgba(245, 158, 11, 0.18);
   --status-critical: #f05252;
-  --status-critical-bg: rgba(240, 82, 82, 0.22);
-  --glass-text-shadow: 0 1px 2px rgba(2, 6, 20, 0.55);
+  --status-critical-bg: rgba(240, 82, 82, 0.20);
+  --glass-text-shadow: none;
+  --glass-backdrop-brightness: 1.16;
   color-scheme: dark;
 }
 
@@ -135,25 +140,26 @@ h3 {
   font-feature-settings: "tnum" 1, "zero" 1;
 }
 
-/* Superficie primaria de Vidrio Óptico Real Translúcido */
+/* Superficie primaria de Vidrio Óptico Puro y Limpio */
 .glass-sheet,
 .civic-panel {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
-  -webkit-backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
+  backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
+  -webkit-backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   text-shadow: var(--glass-text-shadow);
   transition:
     border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-nested,
 .civic-elevated {
   background-color: var(--glass-nested-bg);
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
   border-radius: 18px;
   transition:
     border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -163,8 +169,8 @@ h3 {
 
 .glass-pill {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
-  -webkit-backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
+  backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
+  -webkit-backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   text-shadow: var(--glass-text-shadow);
@@ -267,17 +273,17 @@ h3 {
     color 280ms ease;
 }
 
-/* Controles cuadrados flotantes a la derecha del mapa ([22], [+], [Capas]) */
+/* Controles cuadrados flotantes a la derecha del mapa ([22], [+], [Capas], [Ajustes]) */
 .exact-map-ctrl {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13.5px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(215%);
-  -webkit-backdrop-filter: blur(20px) saturate(215%);
+  backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
+  -webkit-backdrop-filter: blur(20px) saturate(215%) brightness(var(--glass-backdrop-brightness, 1.15));
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   color: var(--ink-primary);

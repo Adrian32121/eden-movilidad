@@ -358,10 +358,32 @@ export function enhanceLuminousMapUnderGlass(
         map.setPaintProperty(
           layer.id,
           'background-color',
-          isDarkTheme ? '#050811' : '#e6eef4',
+          isDarkTheme ? '#0B1524' : '#EDF3F8',
         );
       } catch {
         // ignore style dialect differences
+      }
+      continue;
+    }
+
+    if (layer.type === 'fill') {
+      const fid = layer.id.toLowerCase();
+      try {
+        if (fid.includes('water')) {
+          map.setPaintProperty(
+            layer.id,
+            'fill-color',
+            isDarkTheme ? '#081C28' : '#D5E6F2',
+          );
+        } else if (fid.includes('park') || fid.includes('green') || fid.includes('wood')) {
+          map.setPaintProperty(
+            layer.id,
+            'fill-color',
+            isDarkTheme ? '#0E222C' : '#DCEEE6',
+          );
+        }
+      } catch {
+        // ignore non-overridable fill expressions
       }
       continue;
     }
@@ -385,17 +407,19 @@ export function enhanceLuminousMapUnderGlass(
     try {
       if (isDarkTheme) {
         if (isMotorwayOrTrunk) {
-          map.setPaintProperty(layer.id, 'line-color', 'rgba(251, 191, 36, 0.44)');
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(166, 198, 234, 0.32)');
         } else if (isPrimaryOrMajor) {
-          map.setPaintProperty(layer.id, 'line-color', 'rgba(148, 197, 238, 0.34)');
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(132, 166, 206, 0.24)');
         } else {
-          map.setPaintProperty(layer.id, 'line-color', 'rgba(148, 163, 184, 0.21)');
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(98, 130, 168, 0.16)');
         }
       } else {
         if (isMotorwayOrTrunk) {
-          map.setPaintProperty(layer.id, 'line-color', 'rgba(217, 119, 6, 0.40)');
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(112, 138, 168, 0.34)');
         } else if (isPrimaryOrMajor) {
-          map.setPaintProperty(layer.id, 'line-color', 'rgba(15, 118, 110, 0.26)');
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(138, 162, 190, 0.24)');
+        } else {
+          map.setPaintProperty(layer.id, 'line-color', 'rgba(164, 184, 206, 0.18)');
         }
       }
     } catch {

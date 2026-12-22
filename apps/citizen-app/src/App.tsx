@@ -1240,20 +1240,32 @@ export function App() {
               <Bus size={16} weight="duotone" style={{ color: 'var(--ink-secondary)' }} />
               <span>RUTA ACTIVA • {activeRouteCode}</span>
             </div>
-            <button
-              type="button"
-              aria-label="Ver las 22 líneas estatales"
-              onClick={() => {
-                setSelectedRouteId(null);
-                setSelectedItineraryId(null);
-                setTab('routes');
-                setSheetExpanded(true);
-                mapActionsRef.current?.fitAllNetwork();
-              }}
-              className="exact-badge-22 cursor-pointer"
-            >
-              {routes.length || 22}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Abrir ajustes"
+                onClick={() => setSettingsModalOpen(true)}
+                className="glass-nested flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-bold cursor-pointer"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                <GearSix size={13} weight="bold" />
+                <span>Ajustes</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Ver las 22 líneas estatales"
+                onClick={() => {
+                  setSelectedRouteId(null);
+                  setSelectedItineraryId(null);
+                  setTab('routes');
+                  setSheetExpanded(true);
+                  mapActionsRef.current?.fitAllNetwork();
+                }}
+                className="exact-badge-22 cursor-pointer"
+              >
+                {routes.length || 22}
+              </button>
+            </div>
           </div>
 
           <div className="flex gap-3">
@@ -1444,8 +1456,8 @@ export function App() {
         )}
       </header>
 
-      {/* ZONA 3: COLUMNA DERECHA DE 3 CONTROLES DE VIDRIO ([22], [+], [Capas]) */}
-      <div className="fixed top-[36%] right-3 z-30 flex -translate-y-1/2 flex-col gap-2.5">
+      {/* ZONA 3: COLUMNA DERECHA EXACTA DE 3 CONTROLES DE VIDRIO LIMPIO ([22], [+], [Capas]) */}
+      <div className="fixed top-[40.5%] right-3 z-30 flex -translate-y-1/2 flex-col gap-2">
         <button
           type="button"
           data-active={!selectedRouteId}
@@ -1536,16 +1548,6 @@ export function App() {
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          data-active={settingsModalOpen}
-          aria-label="Abrir ajustes"
-          onClick={() => setSettingsModalOpen(true)}
-          className="exact-map-ctrl"
-        >
-          <GearSix size={19} weight="duotone" />
-        </button>
       </div>
 
       {/* TARJETA COMPACTA DE UNIDAD 3D EN SEGUIMIENTO (SOLO EN ESCRITORIO SI SIGUES UNA UNIDAD) */}

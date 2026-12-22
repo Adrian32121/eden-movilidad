@@ -64,6 +64,17 @@ export function OpticalGlassCard({
         ]}
       />
       <View
+        pointerEvents="none"
+        style={[
+          styles.topCrystalSheen,
+          {
+            backgroundColor: surface.isLight
+              ? 'rgba(255, 255, 255, 0.26)'
+              : 'rgba(226, 240, 255, 0.065)',
+          },
+        ]}
+      />
+      <View
         style={[
           styles.specularTopHighlight,
           { backgroundColor: surface.specularTopHighlight },
@@ -258,6 +269,13 @@ const styles = StyleSheet.create({
   cardTintOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: MOBILE_OPTICAL_GLASS.cardOverlayBg,
+  },
+  topCrystalSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '44%',
   },
   specularTopHighlight: {
     position: 'absolute',

@@ -4,23 +4,23 @@
  * escalas tipográficas accesibles y acento cromático dinámico por ruta.
  */
 export const MOBILE_OPTICAL_GLASS = {
-  blurIntensityCard: 68,
-  blurIntensityInput: 54,
+  blurIntensityCard: 78,
+  blurIntensityInput: 60,
   blurTint: 'dark' as const,
   androidBlurMethod: 'dimezisBlurView' as const,
 
-  canvasBg: '#08101C',
-  mapSurfaceBg: '#101B2B',
-  mapParkBg: '#0E242D',
-  cardOverlayBg: 'rgba(14, 24, 39, 0.36)',
-  nestedOverlayBg: 'rgba(255, 255, 255, 0.055)',
-  inputOverlayBg: 'rgba(255, 255, 255, 0.075)',
-  inputFocusOverlayBg: 'rgba(20, 184, 154, 0.16)',
+  canvasBg: '#0B1524',
+  mapSurfaceBg: '#101D30',
+  mapParkBg: '#0E222C',
+  cardOverlayBg: 'rgba(26, 42, 64, 0.24)',
+  nestedOverlayBg: 'rgba(255, 255, 255, 0.058)',
+  inputOverlayBg: 'rgba(255, 255, 255, 0.072)',
+  inputFocusOverlayBg: 'rgba(20, 184, 154, 0.15)',
 
-  specularBorder: 'rgba(255, 255, 255, 0.19)',
-  specularTopHighlight: 'rgba(255, 255, 255, 0.28)',
-  activeCyanBorder: 'rgba(45, 212, 191, 0.65)',
-  subtleBorder: 'rgba(255, 255, 255, 0.12)',
+  specularBorder: 'rgba(226, 240, 255, 0.24)',
+  specularTopHighlight: 'rgba(255, 255, 255, 0.40)',
+  activeCyanBorder: 'rgba(45, 212, 191, 0.62)',
+  subtleBorder: 'rgba(255, 255, 255, 0.095)',
 
   inkPrimary: '#F8FAFC',
   inkSecondary: '#C9D6E5',

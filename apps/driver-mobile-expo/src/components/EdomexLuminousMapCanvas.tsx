@@ -725,13 +725,13 @@ const styles = StyleSheet.create({
   mapControls: {
     position: 'absolute',
     right: 12,
-    top: '35%',
-    gap: 9,
+    top: '33.5%',
+    gap: 7,
   },
   ctrlBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 13.5,
     backgroundColor: 'rgba(14, 24, 39, 0.38)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',

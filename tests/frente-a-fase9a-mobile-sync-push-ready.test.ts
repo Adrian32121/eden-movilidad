@@ -450,7 +450,7 @@ describe('Fase 9A — Readiness Cloud, Push Móvil Nativo, Drenado QR Batch Offl
       resolve(process.cwd(), 'apps/driver-mobile-expo/src/components/EdomexLuminousMapCanvas.tsx'),
       'utf8',
     );
-    expect(mapSrc).toContain('useRef(\n    PanResponder.create(');
+    expect(mapSrc).toMatch(/useRef\(\s*PanResponder\.create\(/);
     expect(mapSrc).toContain('getTouchDistance');
 
     // Verificar que la UI móvil eliminó jerga técnica cruda frente al pasajero/operador
