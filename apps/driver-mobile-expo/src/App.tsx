@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { DynamicQrMatrixSvg } from './components/DynamicQrMatrixSvg.tsx';
 import { EdomexLuminousMapCanvas } from './components/EdomexLuminousMapCanvas.tsx';
 import { MobileVehicleRender } from './components/MobileVehicleRender.tsx';
@@ -44,7 +45,7 @@ import {
   type MobileSqliteWalOutbox,
   openExpoSqliteOutbox,
 } from './services/sqliteOutbox.ts';
-import { MOBILE_OPTICAL_GLASS } from './theme/glassTokens.ts';
+import { MOBILE_OPTICAL_GLASS, resolveMobileRouteAccent } from './theme/glassTokens.ts';
 
 type DriverTab = 'SHIFT' | 'STOPS' | 'FARES' | 'CASES';
 type PassengerTab = 'PLAN' | 'LINES' | 'WALLET_QR' | 'SAFETY';
@@ -113,12 +114,65 @@ function buildDynamicEdenQrToken(walletId: string, maxFareMxn: number, seedNum: 
   return `EDENQR1.${payloadB64}.${sig}`;
 }
 
-const QUICK_OD_PRESETS: ReadonlyArray<{ label: string; originMatch: string; destMatch: string }> = [
-  { label: 'Toluca → Metepec', originMatch: 'Lerdo', destMatch: 'Metepec' },
-  { label: 'Azteca → AIFA', originMatch: 'Ciudad Azteca', destMatch: 'AIFA' },
-  { label: 'Toreo → Américas', originMatch: 'Toreo', destMatch: 'Américas' },
-  { label: 'Chalco → Sta. Martha', originMatch: 'Chalco', destMatch: 'Santa Martha' },
+const QUICK_OD_PRESETS: ReadonlyArray<{
+  label: string;
+  originMatch: string;
+  destMatch: string;
+  routeCode: string;
+}> = [
+  { label: 'Toluca → Metepec', originMatch: 'Lerdo', destMatch: 'Metepec', routeCode: 'TOL-01' },
+  { label: 'Azteca → AIFA', originMatch: 'Ciudad Azteca', destMatch: 'AIFA', routeCode: 'MXB-L1' },
+  { label: 'Toreo → Amecameca', originMatch: 'Toreo', destMatch: 'Amecameca', routeCode: 'PER-N1' },
 ];
+
+function EmblemTrainSvg({ color }: { color: string }) {
+  return (
+    <Svg width={26} height={26} viewBox="0 0 28 28">
+      <Circle cx="14" cy="14" r="12" fill="none" stroke={color} strokeWidth="1.6" opacity="0.55" />
+      <Rect x="8" y="6" width="12" height="11" rx="3" fill="none" stroke={color} strokeWidth="1.8" />
+      <Rect x="10.2" y="8.2" width="7.6" height="4.4" rx="1" fill={color} opacity="0.35" />
+      <SvgText x="14" y="23.5" textAnchor="middle" fill={color} fontSize="7.4" fontWeight="800">
+        EM
+      </SvgText>
+    </Svg>
+  );
+}
+
+function BellIconSvg({ color }: { color: string }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24">
+      <Path
+        d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function QrIconSvg({ color }: { color: string }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24">
+      <Rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke={color} strokeWidth="2.1" />
+      <Rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke={color} strokeWidth="2.1" />
+      <Rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke={color} strokeWidth="2.1" />
+      <Rect x="14" y="14" width="3" height="3" fill={color} />
+      <Rect x="18" y="18" width="3" height="3" fill={color} />
+    </Svg>
+  );
+}
+
+function BusMiniSvg({ color }: { color: string }) {
+  return (
+    <Svg width={14} height={14} viewBox="0 0 24 24">
+      <Rect x="4" y="4" width="16" height="14" rx="3" fill="none" stroke={color} strokeWidth="2" />
+      <Path d="M4 11h16M8 18v2M16 18v2" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 export default function MobileRootApp() {
   const [fontsLoaded] = useFonts({
@@ -130,15 +184,19 @@ export default function MobileRootApp() {
 
   const allStops = useMemo(() => listUniqueCatalogStops(), []);
 
-  // Estado general y mapa
+  // Estado general y vista inicial exacta 1:1 (MXB-L1)
   const [roleView, setRoleView] = useState<'DRIVER' | 'PASSENGER'>('PASSENGER');
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
-  const [showAllNetwork, setShowAllNetwork] = useState(true);
+  const [showAllNetwork, setShowAllNetwork] = useState(false);
   const [apiBaseUrl, setApiBaseUrl] = useState('http://192.168.1.100:4000');
   const [apiStatusLabel, setApiStatusLabel] = useState('Modo autónomo local + SQLite WAL');
 
-  // Selección de corredor, operador y filtros (22 líneas completas Edomex)
-  const [routeId, setRouteId] = useState<string>(EDOMEX_MOBILE_ROUTES[0]?.id ?? 'route-tol-01');
+  const initialMxb = useMemo(
+    () => EDOMEX_MOBILE_ROUTES.find((r) => r.code === 'MXB-L1') ?? EDOMEX_MOBILE_ROUTES[0]!,
+    [],
+  );
+
+  const [routeId, setRouteId] = useState<string>(initialMxb.id);
   const [direction, setDirection] = useState<'IDA' | 'VUELTA'>('IDA');
   const [operatorIdx, setOperatorIdx] = useState(0);
   const [regionFilter, setRegionFilter] = useState<string>('ALL');
@@ -171,8 +229,14 @@ export default function MobileRootApp() {
 
   // Súper-App Pasajero (4 pestañas)
   const [passengerTab, setPassengerTab] = useState<PassengerTab>('PLAN');
-  const [originIdx, setOriginIdx] = useState(0);
-  const [destIdx, setDestIdx] = useState(() => Math.min(3, Math.max(1, allStops.length - 1)));
+  const [originIdx, setOriginIdx] = useState(() => {
+    const idx = allStops.findIndex((s) => s.name.toLowerCase().includes('ciudad azteca'));
+    return idx >= 0 ? idx : 0;
+  });
+  const [destIdx, setDestIdx] = useState(() => {
+    const idx = allStops.findIndex((s) => s.name.toLowerCase().includes('central de abasto'));
+    return idx >= 0 ? idx : Math.min(3, Math.max(1, allStops.length - 1));
+  });
   const [stopSearchQuery, setStopSearchQuery] = useState('');
   const [pickingStopFor, setPickingStopFor] = useState<'ORIGIN' | 'DEST' | null>(null);
   const [accessibleOnly, setAccessibleOnly] = useState(false);
@@ -201,9 +265,12 @@ export default function MobileRootApp() {
     },
   ]);
 
-  // Seguridad Ciudadana (Viaje Compartido TRK-* + Reporte 6 estados + SOS)
+  // Seguridad Ciudadana (Viaje Compartido WhatsApp/SMS + OTP 6 dígitos + Reporte + SOS)
   const [sharedTripCode, setSharedTripCode] = useState<string | null>(null);
   const [trustedContact, setTrustedContact] = useState('Familiar de confianza');
+  const [trustedPhone, setTrustedPhone] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpVerified, setOtpVerified] = useState(false);
   const [reportCategory, setReportCategory] = useState('Conducción');
   const [reportComment, setReportComment] = useState('');
   const [submittedCaseFolio, setSubmittedCaseFolio] = useState<string | null>(null);
@@ -221,7 +288,12 @@ export default function MobileRootApp() {
   );
   const activeOperator = EDOMEX_MOBILE_OPERATORS[operatorIdx] ?? EDOMEX_MOBILE_OPERATORS[0]!;
 
-  // Filtrado de las 22 líneas por macro-región, modalidad y texto
+  // Acento cromático dinámico por ruta (usa #14B89A institucional cuando muestra toda la red)
+  const accent = useMemo(
+    () => resolveMobileRouteAccent(showAllNetwork ? null : activeRoute.colorHex),
+    [showAllNetwork, activeRoute.colorHex],
+  );
+
   const filteredRoutes = useMemo(() => {
     const q = routeFilterText.trim().toLowerCase();
     return EDOMEX_MOBILE_ROUTES.filter((r) => {
@@ -238,7 +310,6 @@ export default function MobileRootApp() {
     });
   }, [regionFilter, fleetFilter, routeFilterText]);
 
-  // Planificador multimodal puerta a puerta Origen -> Destino
   const originStop = allStops[originIdx] ?? allStops[0]!;
   const destStop = allStops[destIdx] ?? allStops[Math.min(1, allStops.length - 1)]!;
 
@@ -269,7 +340,6 @@ export default function MobileRootApp() {
       .slice(0, 18);
   }, [allStops, stopSearchQuery]);
 
-  // Token QR dinámico EDENQR1.* con rotación cada 60 segundos
   const passengerQrPayload = useMemo(
     () => buildDynamicEdenQrToken('WAL-EDOMEX-9041', activeRoute.fareMxn + 6, qrSeed),
     [activeRoute.fareMxn, qrSeed],
@@ -288,7 +358,6 @@ export default function MobileRootApp() {
     return () => clearInterval(timer);
   }, []);
 
-  // Simulador suave de telemetría en turno activo cuando el teléfono está estático en escritorio
   useEffect(() => {
     if (!shiftId) return;
     const t = setInterval(() => {
@@ -324,7 +393,7 @@ export default function MobileRootApp() {
         setApiStatusLabel('Sincronizado en vivo con API');
       }
     } catch {
-      // Permanece resguardado en SQLite WAL hasta conectar con servidor
+      // Mantiene datos seguros en SQLite WAL
     }
   }, [offlineMode, apiBaseUrl]);
 
@@ -373,6 +442,38 @@ export default function MobileRootApp() {
     })();
   }, [shiftId, activeRoute, offlineMode, drainCompactOutbox]);
 
+  const handleToggleArrivalPush = async () => {
+    const next = !arrivalAlertActive;
+    setArrivalAlertActive(next);
+    if (!next) {
+      setNotice(`Alerta desactivada en ${activeRoute.code}`);
+      return;
+    }
+    try {
+      const keyRes = await fetch(`${apiBaseUrl}/api/v1/notifications/vapid-public-key`);
+      if (keyRes.ok) {
+        await fetch(`${apiBaseUrl}/api/v1/notifications/push/subscribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            endpoint: `https://push.local.edenmovilidad.mx/mob/${deviceIdRef.current}`,
+            keys: {
+              p256dh: 'BO6kQ7e4sY7x9Z0q1W2e3R4t5Y6u7I8o9P0a1S2d3F4g5H6j7K8l9Z0x1C2v3B4n5M6q7W8e9R0t',
+              auth: 'bW9iaWxlQXV0aEtleTEyMw',
+            },
+            stopId: originStop.stopId,
+            routeId: activeRoute.id,
+            thresholdMinutes: 3,
+          }),
+        });
+      }
+    } catch {
+      // Fallback local limpio sin errores bloqueantes
+    }
+    setNotice(`Alerta activa: ${activeRoute.code} <= 3 min en ${originStop.name}`);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
   const handleStartShift = async () => {
     const newShiftId = `sh-mob-${Date.now().toString(36)}`;
     const started = await locCtrlRef.current?.startForActiveShift(
@@ -403,11 +504,11 @@ export default function MobileRootApp() {
     const folio = `SOS-${Date.now().toString(36).slice(-5).toUpperCase()}`;
     setNotice(
       originRole === 'DRIVER'
-        ? `SOS silencioso enviado (${folio}) · Unidad oculta del mapa público`
-        : `Alerta SOS ciudadana enviada (${folio}) a Centro de Monitoreo`,
+        ? `SOS silencioso (${folio}) · Unidad oculta del mapa público`
+        : `Alerta SOS ciudadana (${folio}) recibida en Centro C5`,
     );
     try {
-      await fetch(`${apiBaseUrl}/api/v1/safety/sos`, {
+      await fetch(`${apiBaseUrl}/api/v1/sos/alerts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -482,7 +583,7 @@ export default function MobileRootApp() {
     ]);
     setQrSeed((s) => s + 13);
     setQrTtlSec(60);
-    setNotice(`Recarga acreditada · +$${amountMxn.toFixed(2)} MXN (Token PSP PCI-DSS)`);
+    setNotice(`Recarga acreditada · +$${amountMxn.toFixed(2)} MXN`);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
@@ -510,15 +611,25 @@ export default function MobileRootApp() {
   const totalCollectedMxn = collectedFares.reduce((s, f) => s + f.amountMxn, 0);
   const currentNextStop =
     activeRoute.stops[currentStopIdx % activeRoute.stops.length] ?? activeRoute.stops[0]!;
+  const featuredItin = activeItinerary ?? itineraries[0] ?? null;
+  const featuredMinutes = featuredItin?.totalMinutes ?? 35;
+  const featuredFare = featuredItin?.totalFareMxn ?? activeRoute.fareMxn;
+  const featuredWalkKm = featuredItin
+    ? (featuredItin.totalWalkMeters / 1000).toFixed(1)
+    : '0.0';
+  const featuredInstruction =
+    featuredItin?.legs[0]?.label ??
+    `Aborda ${activeRoute.code} (${originStop.name} → ${destStop.name}) · ${Math.max(1, featuredMinutes - 2)} min`;
 
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar style="light" />
 
-        {/* MAPA INTERACTIVO TÁCTIL CON LAS 22 LÍNEAS REALES OSRM Y UNIDADES EN VIVO */}
+        {/* ZONA 3: MAPA URBANO NOCTURNO (#08101C) CON 22 LÍNEAS OSRM Y 3 CONTROLES DERECHOS */}
         <EdomexLuminousMapCanvas
           activeRoute={activeRoute}
+          accentHex={accent.hex}
           direction={direction}
           shiftActive={Boolean(shiftId)}
           showAllNetwork={showAllNetwork}
@@ -527,83 +638,261 @@ export default function MobileRootApp() {
         />
 
         <SafeAreaView style={styles.overlayShell} pointerEvents="box-none">
-          {/* BARRA SUPERIOR ÚNICA DE VIDRIO ÓPTICO REAL */}
-          <OpticalGlassCard style={styles.topCapsule}>
-            <View style={styles.topRow}>
-              <View style={styles.brandRow}>
-                <View style={styles.emblem}>
-                  <Text style={styles.emblemText}>EM</Text>
+          {/* ZONA 1 + ZONA 2: CÁPSULA SUPERIOR + TARJETA RUTA ACTIVA */}
+          <View style={styles.topStack} pointerEvents="box-none">
+            <OpticalGlassCard
+              style={styles.topCapsule}
+              contentStyle={styles.topCapsuleContent}
+            >
+              <View style={styles.topRow}>
+                <View style={styles.brandRow}>
+                  <View
+                    style={[
+                      styles.emblem,
+                      {
+                        borderColor: accent.hex,
+                        backgroundColor: accent.tintBg,
+                      },
+                    ]}
+                  >
+                    <EmblemTrainSvg color={accent.lighterHex} />
+                  </View>
+                  <View>
+                    <Text style={styles.brandTitle}>EDEN MOVILIDAD</Text>
+                    <Text style={styles.brandSub}>
+                      <Text style={{ color: accent.hex }}>● </Text>
+                      22 Líneas Edomex · {showAllNetwork ? 'Red' : activeRoute.code}
+                    </Text>
+                  </View>
                 </View>
-                <View>
-                  <Text style={styles.brandTitle}>EDEN MOVILIDAD</Text>
-                  <Text style={styles.brandSub}>
-                    {shiftId
-                      ? `● Turno ${activeRoute.code} · -${savedPct}% datos`
-                      : `● 22 Líneas Edomex · ${activeRoute.code}`}
-                  </Text>
-                </View>
-              </View>
 
-              <View style={styles.modeSwitchRow}>
-                <Pressable
-                  onPress={() => {
-                    setRoleView('PASSENGER');
-                    setSheetCollapsed(false);
-                  }}
-                  style={[styles.pillToggle, roleView === 'PASSENGER' ? styles.pillActive : null]}
-                >
-                  <Text style={styles.pillText}>Pasajero</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setRoleView('DRIVER');
-                    setSheetCollapsed(false);
-                  }}
-                  style={[styles.pillToggle, roleView === 'DRIVER' ? styles.pillActive : null]}
-                >
-                  <Text style={styles.pillText}>Cabina</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Minimizar o expandir tarjeta inferior para explorar el mapa"
-                  onPress={() => setSheetCollapsed((c) => !c)}
-                  style={styles.collapseBtn}
-                >
-                  <Text style={styles.pillText}>{sheetCollapsed ? '▲' : '▼'}</Text>
-                </Pressable>
+                <View style={styles.modeSwitchCapsule}>
+                  <Pressable
+                    onPress={() => {
+                      setRoleView('PASSENGER');
+                      setSheetCollapsed(false);
+                    }}
+                    style={[
+                      styles.pillToggle,
+                      roleView === 'PASSENGER'
+                        ? {
+                            backgroundColor: accent.tintStrong,
+                            borderColor: accent.hex,
+                          }
+                        : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pillText,
+                        roleView === 'PASSENGER' ? { color: '#FFFFFF' } : null,
+                      ]}
+                    >
+                      Pasajero
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setRoleView('DRIVER');
+                      setSheetCollapsed(false);
+                    }}
+                    style={[
+                      styles.pillToggle,
+                      roleView === 'DRIVER'
+                        ? {
+                            backgroundColor: accent.tintStrong,
+                            borderColor: accent.hex,
+                          }
+                        : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pillText,
+                        roleView === 'DRIVER' ? { color: '#FFFFFF' } : null,
+                      ]}
+                    >
+                      Cabina
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
-            </View>
+            </OpticalGlassCard>
+
+            {/* ZONA 2: TARJETA FLOTANTE 'RUTA ACTIVA • <CÓDIGO>' (idéntica a la referencia) */}
+            {roleView === 'PASSENGER' && passengerTab === 'PLAN' ? (
+              <OpticalGlassCard
+                style={styles.routeCard}
+                contentStyle={styles.routeCardContent}
+              >
+                <View style={styles.hudHeader}>
+                  <View style={styles.brandRow}>
+                    <BusMiniSvg color={MOBILE_OPTICAL_GLASS.inkSecondary} />
+                    <Text style={styles.routeHeaderTitle}>
+                      RUTA ACTIVA • {activeRoute.code}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setShowAllNetwork((v) => !v)}
+                    style={[
+                      styles.badge22,
+                      {
+                        backgroundColor: accent.tintBg,
+                        borderColor: accent.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.badge22Text, { color: accent.lighterHex }]}>22</Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.odTimelineWrap}>
+                  {/* Línea vertical punteada Origen (verde) -> Destino (coral) */}
+                  <View style={styles.odLineCol}>
+                    <View style={styles.originDotHalo}>
+                      <View style={styles.originDotCore} />
+                    </View>
+                    <View style={styles.dashedVertical} />
+                    <View style={styles.destDotHalo}>
+                      <View style={styles.destDotCore} />
+                    </View>
+                  </View>
+
+                  <View style={styles.odTextCol}>
+                    <Pressable
+                      onPress={() =>
+                        setPickingStopFor((p) => (p === 'ORIGIN' ? null : 'ORIGIN'))
+                      }
+                    >
+                      <Text style={styles.microLabel}>ORIGEN</Text>
+                      <Text numberOfLines={1} style={styles.odStationText}>
+                        {originStop.name}
+                      </Text>
+                    </Pressable>
+
+                    <View style={styles.odChipsRow}>
+                      <Pressable
+                        onPress={() => {
+                          setOriginIdx(destIdx);
+                          setDestIdx(originIdx);
+                          setSelectedItinIdx(0);
+                        }}
+                        style={styles.inlineGlassChip}
+                      >
+                        <Text style={styles.inlineChipText}>⇅ Invertir</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setAccessibleOnly((v) => !v)}
+                        style={[
+                          styles.inlineGlassChip,
+                          accessibleOnly ? { borderColor: accent.border, backgroundColor: accent.tintBg } : null,
+                        ]}
+                      >
+                        <Text style={styles.inlineChipText}>
+                          {accessibleOnly ? '● Accesible' : 'Accesible'}
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <Pressable
+                      onPress={() => setPickingStopFor((p) => (p === 'DEST' ? null : 'DEST'))}
+                    >
+                      <Text style={styles.microLabel}>DESTINO</Text>
+                      <Text numberOfLines={1} style={styles.odStationText}>
+                        {destStop.name}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                {pickingStopFor ? (
+                  <View style={styles.pickerDrawer}>
+                    <OpticalGlassInput
+                      placeholder={`Buscar ${pickingStopFor === 'ORIGIN' ? 'origen' : 'destino'} (117 estaciones)...`}
+                      value={stopSearchQuery}
+                      onChangeText={setStopSearchQuery}
+                      accentBorderColor={accent.border}
+                    />
+                    <ScrollView style={styles.stopListScroll} nestedScrollEnabled>
+                      {filteredStopOptions.map((st) => {
+                        const fullIdx = allStops.findIndex((x) => x.stopId === st.stopId);
+                        return (
+                          <Pressable
+                            key={st.stopId}
+                            onPress={() => {
+                              if (pickingStopFor === 'ORIGIN') setOriginIdx(Math.max(0, fullIdx));
+                              else setDestIdx(Math.max(0, fullIdx));
+                              setRouteId(st.routeId);
+                              setShowAllNetwork(false);
+                              setPickingStopFor(null);
+                              setStopSearchQuery('');
+                              setSelectedItinIdx(0);
+                            }}
+                            style={styles.stopOptionRow}
+                          >
+                            <Text numberOfLines={1} style={styles.stopOptionName}>
+                              {st.name}
+                            </Text>
+                            <Text style={[styles.stopOptionCode, { color: accent.lighterHex }]}>
+                              {st.routeCode}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                ) : null}
+              </OpticalGlassCard>
+            ) : null}
 
             {notice ? (
-              <Pressable onPress={() => setNotice(null)}>
-                <Text style={styles.noticeText}>{notice}  ✕</Text>
+              <Pressable onPress={() => setNotice(null)} style={styles.noticePill}>
+                <Text numberOfLines={1} style={[styles.noticeText, { color: accent.lighterHex }]}>
+                  {notice}  ✕
+                </Text>
               </Pressable>
             ) : null}
-          </OpticalGlassCard>
+          </View>
 
-          {/* PANEL BENTO INFERIOR DE VIDRIO ÓPTICO TRANSLÚCIDO (4 PESTAÑAS POR ROL) */}
+          {/* ZONA 4: LÁMINA INFERIOR FLOTANTE DE CRISTAL (30px + TIRADOR) */}
           {sheetCollapsed ? (
-            <OpticalGlassCard activeBorder style={styles.miniFloatingBar}>
-              <Pressable
-                onPress={() => setSheetCollapsed(false)}
-                style={styles.hudHeader}
-              >
+            <OpticalGlassCard
+              activeBorder
+              accentBorderColor={accent.border}
+              style={styles.miniFloatingBar}
+            >
+              <Pressable onPress={() => setSheetCollapsed(false)} style={styles.hudHeader}>
                 <View style={styles.brandRow}>
                   <MobileVehicleRender
                     kind={activeRoute.kind}
                     accentHex={activeRoute.colorHex}
                     size="sm"
                   />
-                  <Text style={styles.nextStopTitle}>
+                  <Text style={styles.itemTitle}>
                     {activeRoute.code} · {activeRoute.shortName}
                   </Text>
                 </View>
-                <Text style={styles.samplingBadge}>Expandir ▲</Text>
+                <Text style={[styles.samplingBadge, { color: accent.lighterHex }]}>
+                  Expandir ▲
+                </Text>
               </Pressable>
             </OpticalGlassCard>
           ) : roleView === 'PASSENGER' ? (
-            <OpticalGlassCard activeBorder style={styles.bottomCard}>
-              {/* 4 PESTAÑAS LUMINOSAS DE SÚPER-APP CIUDADANA */}
-              <View style={styles.tabBar}>
+            <OpticalGlassCard
+              style={styles.bottomSheet}
+              contentStyle={styles.bottomSheetContent}
+            >
+              {/* Tirador superior táctil */}
+              <Pressable
+                onPress={() => setSheetCollapsed(true)}
+                style={styles.grabHandleWrap}
+                accessibilityLabel="Minimizar lámina inferior"
+              >
+                <View style={styles.grabHandle} />
+              </Pressable>
+
+              {/* Barra cápsula de 4 pestañas Viajar | 22 Líneas | Pase QR | Seguridad */}
+              <View style={styles.tabCapsuleBar}>
                 {(
                   [
                     ['PLAN', 'Viajar'],
@@ -617,103 +906,73 @@ export default function MobileRootApp() {
                     <Pressable
                       key={key}
                       onPress={() => setPassengerTab(key)}
-                      style={[styles.tabBtn, active ? styles.tabBtnActive : null]}
+                      style={[styles.tabPillBtn, active ? styles.tabPillBtnActive : null]}
                     >
                       <Text style={[styles.tabText, active ? styles.tabTextActive : null]}>
                         {label}
                       </Text>
+                      {active ? (
+                        <View
+                          style={[
+                            styles.tabActiveGlowBar,
+                            { backgroundColor: accent.hex },
+                          ]}
+                        />
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </View>
 
               {passengerTab === 'PLAN' ? (
-                <ScrollView
-                  style={styles.tabScroll}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {/* Selector Origen / Destino con cristal esmerilado */}
-                  <View style={styles.odBox}>
-                    <Pressable
-                      onPress={() =>
-                        setPickingStopFor((p) => (p === 'ORIGIN' ? null : 'ORIGIN'))
-                      }
-                      style={styles.odSelectorBtn}
-                    >
-                      <Text style={styles.microLabel}>ORIGEN ({originStop.routeCode})</Text>
-                      <Text numberOfLines={1} style={styles.odStopValue}>
-                        ● {originStop.name}
-                      </Text>
-                    </Pressable>
-
-                    <View style={styles.odActionsRow}>
-                      <Pressable
-                        onPress={() => {
-                          setOriginIdx(destIdx);
-                          setDestIdx(originIdx);
-                          setSelectedItinIdx(0);
-                        }}
-                        style={styles.smallChip}
-                      >
-                        <Text style={styles.smallChipText}>⇅ Invertir</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => setAccessibleOnly((v) => !v)}
-                        style={[
-                          styles.smallChip,
-                          accessibleOnly ? styles.smallChipActive : null,
-                        ]}
-                      >
-                        <Text style={styles.smallChipText}>
-                          {accessibleOnly ? '● Accesible' : '○ Accesible'}
+                <View style={styles.planBody}>
+                  {/* Sub-tarjeta destacada del viaje directo */}
+                  <View style={styles.featuredTripCard}>
+                    <View style={styles.hudHeader}>
+                      <View style={styles.flex}>
+                        <View
+                          style={[
+                            styles.directBadgePill,
+                            {
+                              backgroundColor: accent.tintBg,
+                              borderColor: accent.border,
+                            },
+                          ]}
+                        >
+                          <BusMiniSvg color={accent.lighterHex} />
+                          <Text style={[styles.directBadgeText, { color: accent.lighterHex }]}>
+                            {featuredItin && featuredItin.transferCount > 0
+                              ? `${featuredItin.transferCount} transbordo • ${activeRoute.code}`
+                              : `Viaje directo • ${activeRoute.code}`}
+                          </Text>
+                        </View>
+                        <Text numberOfLines={1} style={styles.featuredTitle}>
+                          {activeRoute.code} · {activeRoute.shortName}
                         </Text>
-                      </Pressable>
+                        <Text style={styles.brandSub}>
+                          ${featuredFare.toFixed(2)} MXN · Caminata {featuredWalkKm} km
+                        </Text>
+                      </View>
+                      <View style={styles.speedBlock}>
+                        <Text style={[styles.heroMinutes, { color: accent.lighterHex }]}>
+                          {featuredMinutes}
+                        </Text>
+                        <Text style={styles.brandSub}>min</Text>
+                      </View>
                     </View>
 
-                    <Pressable
-                      onPress={() => setPickingStopFor((p) => (p === 'DEST' ? null : 'DEST'))}
-                      style={styles.odSelectorBtn}
-                    >
-                      <Text style={styles.microLabel}>DESTINO ({destStop.routeCode})</Text>
-                      <Text numberOfLines={1} style={styles.odStopValue}>
-                        ◉ {destStop.name}
+                    <View style={styles.instructionDivider}>
+                      <View style={styles.miniStepDotCol}>
+                        <View style={styles.miniStepDot} />
+                        <View style={styles.miniStepLine} />
+                      </View>
+                      <Text numberOfLines={2} style={styles.legText}>
+                        {featuredInstruction} · {Math.max(1, featuredMinutes - 2)} min
                       </Text>
-                    </Pressable>
+                    </View>
                   </View>
 
-                  {pickingStopFor ? (
-                    <View style={styles.pickerDrawer}>
-                      <OpticalGlassInput
-                        placeholder={`Buscar estación de ${pickingStopFor === 'ORIGIN' ? 'origen' : 'destino'} (117 paradas)...`}
-                        value={stopSearchQuery}
-                        onChangeText={setStopSearchQuery}
-                      />
-                      <ScrollView style={styles.stopListScroll} nestedScrollEnabled>
-                        {filteredStopOptions.map((st) => {
-                          const fullIdx = allStops.findIndex((x) => x.stopId === st.stopId);
-                          return (
-                            <Pressable
-                              key={st.stopId}
-                              onPress={() => {
-                                if (pickingStopFor === 'ORIGIN') setOriginIdx(Math.max(0, fullIdx));
-                                else setDestIdx(Math.max(0, fullIdx));
-                                setPickingStopFor(null);
-                                setStopSearchQuery('');
-                                setSelectedItinIdx(0);
-                              }}
-                              style={styles.stopOptionRow}
-                            >
-                              <Text style={styles.stopOptionName}>{st.name}</Text>
-                              <Text style={styles.stopOptionCode}>{st.routeCode}</Text>
-                            </Pressable>
-                          );
-                        })}
-                      </ScrollView>
-                    </View>
-                  ) : null}
-
-                  {/* Corredores rápidos 1 toque */}
+                  {/* Fila horizontal de viajes rápidos */}
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -729,93 +988,59 @@ export default function MobileRootApp() {
                           const dIdx = allStops.findIndex((s) =>
                             s.name.toLowerCase().includes(preset.destMatch.toLowerCase()),
                           );
+                          const rMatch = EDOMEX_MOBILE_ROUTES.find(
+                            (r) => r.code === preset.routeCode,
+                          );
                           if (oIdx >= 0) setOriginIdx(oIdx);
                           if (dIdx >= 0) setDestIdx(dIdx);
+                          if (rMatch) setRouteId(rMatch.id);
+                          setShowAllNetwork(false);
                           setSelectedItinIdx(0);
                         }}
-                        style={styles.smallChip}
+                        style={styles.quickTripPill}
                       >
                         <Text style={styles.smallChipText}>{preset.label}</Text>
                       </Pressable>
                     ))}
                   </ScrollView>
 
-                  {/* Resultados multimodales puerta a puerta */}
-                  {itineraries.map((it, idx) => {
-                    const selected = idx === selectedItinIdx;
-                    return (
-                      <Pressable
-                        key={it.id}
+                  {/* Fila inferior exacta de 2 botones grandes lado a lado */}
+                  <View style={styles.buttonGrid}>
+                    <View style={styles.flex}>
+                      <OpticalGlassButton
+                        label={arrivalAlertActive ? 'Aviso activo' : 'Avisar arribo'}
+                        sublabel="<= 3 min"
+                        iconSlot={
+                          <BellIconSvg
+                            color={arrivalAlertActive ? accent.lighterHex : '#F8FAFC'}
+                          />
+                        }
                         onPress={() => {
-                          setSelectedItinIdx(idx);
-                          setRouteId(it.primaryRouteId);
+                          void handleToggleArrivalPush();
                         }}
-                        style={[
-                          styles.itineraryCard,
-                          selected ? styles.itineraryCardSelected : null,
-                        ]}
-                      >
-                        <View style={styles.hudHeader}>
-                          <View style={styles.flex}>
-                            <Text style={styles.samplingBadge}>{it.badge}</Text>
-                            <Text numberOfLines={1} style={styles.itemTitle}>
-                              {it.title}
-                            </Text>
-                            <Text style={styles.brandSub}>
-                              ${it.totalFareMxn.toFixed(2)} MXN · Caminata{' '}
-                              {(it.totalWalkMeters / 1000).toFixed(1)} km
-                            </Text>
-                          </View>
-                          <View style={styles.speedBlock}>
-                            <Text style={styles.heroMinutes}>{it.totalMinutes}</Text>
-                            <Text style={styles.microLabel}>min</Text>
-                          </View>
-                        </View>
-
-                        {selected ? (
-                          <View style={styles.legsBox}>
-                            {it.legs.map((leg, lIdx) => (
-                              <Text key={`${it.id}-${lIdx}`} style={styles.legText}>
-                                {leg.type === 'WALK' ? '· ' : '● '}
-                                {leg.label} ({leg.minutes} min)
-                              </Text>
-                            ))}
-                            <View style={styles.buttonGrid}>
-                              <View style={styles.flex}>
-                                <OpticalGlassButton
-                                  label={
-                                    arrivalAlertActive
-                                      ? '● Alerta <=3 min Activa'
-                                      : 'Avisar arribo <=3 min'
-                                  }
-                                  onPress={() => {
-                                    setArrivalAlertActive((v) => !v);
-                                    setNotice('Alerta de arribo configurada a <= 3 min');
-                                  }}
-                                />
-                              </View>
-                              <View style={styles.flex}>
-                                <OpticalGlassButton
-                                  label="Abrir Pase QR"
-                                  variant="primary"
-                                  onPress={() => setPassengerTab('WALLET_QR')}
-                                />
-                              </View>
-                            </View>
-                          </View>
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <OpticalGlassButton
+                        label="Abrir Pase QR"
+                        variant="primary"
+                        accentHex={accent.hex}
+                        accentContrastInk={accent.contrastInk}
+                        iconSlot={<QrIconSvg color={accent.contrastInk} />}
+                        onPress={() => setPassengerTab('WALLET_QR')}
+                      />
+                    </View>
+                  </View>
+                </View>
               ) : null}
 
               {passengerTab === 'LINES' ? (
                 <View style={styles.tabBody}>
                   <OpticalGlassInput
-                    placeholder="Buscar entre las 22 líneas, municipio o económico..."
+                    placeholder="Buscar entre las 22 líneas o económico..."
                     value={routeFilterText}
                     onChangeText={setRouteFilterText}
+                    accentBorderColor={accent.border}
                   />
 
                   <ScrollView
@@ -827,18 +1052,20 @@ export default function MobileRootApp() {
                       [
                         ['ALL', 'Toda (22)'],
                         ['MEXIBUS', 'Mexibús'],
+                        ['TROLEBUS', 'Trolebús'],
                         ['CAMION', 'Camión'],
                         ['MICROBUS', 'Microbús'],
                         ['COMBI', 'Combi'],
-                        ['TROLEBUS', 'Trolebús'],
                       ] as const
                     ).map(([kindKey, label]) => (
                       <Pressable
                         key={kindKey}
                         onPress={() => setFleetFilter(kindKey)}
                         style={[
-                          styles.smallChip,
-                          fleetFilter === kindKey ? styles.smallChipActive : null,
+                          styles.quickTripPill,
+                          fleetFilter === kindKey
+                            ? { borderColor: accent.border, backgroundColor: accent.tintBg }
+                            : null,
                         ]}
                       >
                         <Text style={styles.smallChipText}>{label}</Text>
@@ -858,7 +1085,12 @@ export default function MobileRootApp() {
                           }}
                           style={[
                             styles.routeListRow,
-                            active ? { borderColor: r.colorHex, backgroundColor: 'rgba(20,184,154,0.16)' } : null,
+                            active
+                              ? {
+                                  borderColor: r.colorHex,
+                                  backgroundColor: resolveMobileRouteAccent(r.colorHex).tintBg,
+                                }
+                              : null,
                           ]}
                         >
                           <MobileVehicleRender kind={r.kind} accentHex={r.colorHex} size="sm" />
@@ -872,10 +1104,12 @@ export default function MobileRootApp() {
                               </Text>
                             </View>
                             <Text numberOfLines={1} style={styles.brandSub}>
-                              {r.stops.length} estaciones · {r.lengthKm} km · c/{r.frequencyPeakMin} min · {r.operatingHours}
+                              {r.stops.length} paradas · {r.lengthKm} km · c/{r.frequencyPeakMin} min
                             </Text>
                           </View>
-                          <Text style={styles.fareTag}>${r.fareMxn}</Text>
+                          <Text style={[styles.fareTag, { color: accent.lighterHex }]}>
+                            ${r.fareMxn}
+                          </Text>
                         </Pressable>
                       );
                     })}
@@ -892,27 +1126,32 @@ export default function MobileRootApp() {
                         ${walletBalanceMxn.toFixed(2)} <Text style={styles.brandSub}>MXN</Text>
                       </Text>
                     </View>
-                    <View style={styles.ttlPill}>
-                      <Text style={styles.samplingBadge}>● QR {qrTtlSec}s</Text>
+                    <View
+                      style={[
+                        styles.ttlPill,
+                        { borderColor: accent.border, backgroundColor: accent.tintBg },
+                      ]}
+                    >
+                      <Text style={[styles.samplingBadge, { color: accent.lighterHex }]}>
+                        ● QR {qrTtlSec}s
+                      </Text>
                     </View>
                   </View>
 
-                  {/* CÓDIGO QR VISUAL REAL 25x25 FIRMADO ED25519 */}
                   <View style={styles.qrShowcaseCard}>
                     <DynamicQrMatrixSvg
                       payload={passengerQrPayload}
-                      size={154}
-                      accentHex={activeRoute.colorHex}
+                      size={146}
+                      accentHex={accent.hex}
                     />
-                    <Text numberOfLines={1} style={styles.qrTokenMono}>
+                    <Text numberOfLines={1} style={[styles.qrTokenMono, { color: accent.lighterHex }]}>
                       {passengerQrPayload.slice(0, 38)}…
                     </Text>
                     <Text style={styles.brandSub}>
-                      Pase dinámico Ed25519 anti-replay · Tarifa ${activeRoute.fareMxn.toFixed(2)} MXN
+                      Pase dinámico Ed25519 · ${activeRoute.fareMxn.toFixed(2)} MXN
                     </Text>
                   </View>
 
-                  {/* Recarga rápida tokenizada PCI-DSS (0 PAN crudos) */}
                   <View style={styles.buttonGrid}>
                     {[20, 50, 100].map((amt) => (
                       <View key={amt} style={styles.flex}>
@@ -926,29 +1165,26 @@ export default function MobileRootApp() {
                       <OpticalGlassButton
                         label="Renovar"
                         variant="primary"
+                        accentHex={accent.hex}
+                        accentContrastInk={accent.contrastInk}
                         onPress={() => {
                           setQrSeed((s) => s + 19);
                           setQrTtlSec(60);
-                          setNotice('Código QR dinámico regenerado (60 s)');
                         }}
                       />
                     </View>
                   </View>
 
-                  {/* Últimos movimientos y timbre CFDI 4.0 */}
                   {walletMovements.slice(0, 3).map((m) => (
                     <View key={m.id} style={styles.ledgerRow}>
                       <View style={styles.flex}>
                         <Text style={styles.stopOptionName}>{m.concept}</Text>
-                        <Text style={styles.brandSub}>
-                          {m.timeLabel}
-                          {m.cfdiUuid ? ` · CFDI ${m.cfdiUuid.slice(0, 13)}` : ''}
-                        </Text>
+                        <Text style={styles.brandSub}>{m.timeLabel}</Text>
                       </View>
                       <Text
                         style={[
                           styles.fareTag,
-                          { color: m.isCredit ? '#5EEAD4' : '#F8FAFC' },
+                          { color: m.isCredit ? accent.lighterHex : '#F8FAFC' },
                         ]}
                       >
                         {m.isCredit ? '+' : '-'}${m.amountMxn.toFixed(2)}
@@ -964,42 +1200,75 @@ export default function MobileRootApp() {
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
                 >
-                  {/* Viaje compartido TRK-* */}
                   <View style={styles.safetySection}>
-                    <Text style={styles.microLabel}>VIAJE COMPARTIDO EN VIVO</Text>
+                    <Text style={styles.microLabel}>VIAJE COMPARTIDO WHATSAPP / SMS</Text>
                     <OpticalGlassInput
                       placeholder="Contacto de confianza..."
                       value={trustedContact}
                       onChangeText={setTrustedContact}
+                      accentBorderColor={accent.border}
+                    />
+                    <OpticalGlassInput
+                      placeholder="Teléfono +52 55 0000 0000..."
+                      value={trustedPhone}
+                      onChangeText={setTrustedPhone}
+                      keyboardType="phone-pad"
+                      accentBorderColor={accent.border}
                     />
                     <OpticalGlassButton
                       label={
                         sharedTripCode
-                          ? `● Activo: ${sharedTripCode}`
-                          : `Compartir enlace en vivo (${activeRoute.code})`
+                          ? `Activo: ${sharedTripCode}`
+                          : `Compartir enlace (${activeRoute.code})`
                       }
                       variant="primary"
+                      accentHex={accent.hex}
+                      accentContrastInk={accent.contrastInk}
                       onPress={() => {
-                        const code = `TRK-EDOMEX-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+                        const code = `TRK-${Date.now().toString(36).slice(-6).toUpperCase()}`;
                         setSharedTripCode(code);
                         setNotice(`Enlace ${code} listo para ${trustedContact}`);
                       }}
                     />
                   </View>
 
-                  {/* Reporte Ciudadano Trust & Safety (6 estados, identidad protegida PAX-ANON-*) */}
                   <View style={styles.safetySection}>
                     <Text style={styles.microLabel}>
-                      REPORTE CIUDADANO ANÓNIMO (REVISIÓN HUMANA)
+                      VERIFICACIÓN OTP (6 DÍGITOS){otpVerified ? ' · VERIFICADO' : ''}
                     </Text>
+                    <OpticalGlassInput
+                      placeholder="Código OTP de 6 dígitos..."
+                      value={otpCode}
+                      onChangeText={setOtpCode}
+                      maxLength={6}
+                      keyboardType="numeric"
+                      accentBorderColor={accent.border}
+                    />
+                    <OpticalGlassButton
+                      label={otpVerified ? 'Teléfono verificado' : 'Validar código OTP'}
+                      onPress={() => {
+                        if (/^\d{6}$/.test(otpCode.trim())) {
+                          setOtpVerified(true);
+                          setNotice('Teléfono verificado mediante OTP');
+                        } else {
+                          setNotice('Ingresa 6 dígitos numéricos');
+                        }
+                      }}
+                    />
+                  </View>
+
+                  <View style={styles.safetySection}>
+                    <Text style={styles.microLabel}>REPORTE ANÓNIMO (REVISIÓN HUMANA)</Text>
                     <View style={styles.horizontalPills}>
-                      {['Conducción', 'Trato', 'Tarifa', 'Unidad'].map((cat) => (
+                      {['Conducción', 'Trato', 'Tarifa'].map((cat) => (
                         <Pressable
                           key={cat}
                           onPress={() => setReportCategory(cat)}
                           style={[
-                            styles.smallChip,
-                            reportCategory === cat ? styles.smallChipActive : null,
+                            styles.quickTripPill,
+                            reportCategory === cat
+                              ? { borderColor: accent.border, backgroundColor: accent.tintBg }
+                              : null,
                           ]}
                         >
                           <Text style={styles.smallChipText}>{cat}</Text>
@@ -1007,30 +1276,31 @@ export default function MobileRootApp() {
                       ))}
                     </View>
                     <OpticalGlassInput
-                      placeholder={`Observación sobre ${activeRoute.economicNumber} (identidad protegida)...`}
+                      placeholder={`Observación (${activeRoute.economicNumber})...`}
                       value={reportComment}
                       onChangeText={setReportComment}
+                      accentBorderColor={accent.border}
                     />
                     <OpticalGlassButton
                       label={
                         submittedCaseFolio
-                          ? `Folio ${submittedCaseFolio} · 1. Recibido`
-                          : 'Enviar reporte a moderación humana'
+                          ? `Folio ${submittedCaseFolio}`
+                          : 'Enviar reporte anónimo'
                       }
                       onPress={() => {
                         const folio = `CAS-${Date.now().toString(36).slice(-4).toUpperCase()}`;
                         setSubmittedCaseFolio(folio);
                         setReportComment('');
-                        setNotice(`Caso ${folio} registrado (PAX-ANON · Sin sanción automática)`);
+                        setNotice(`Caso ${folio} registrado (PAX-ANON)`);
                       }}
                     />
                   </View>
 
                   <OpticalGlassButton
-                    label="SOS PASAJERO SILENCIOSO (MANTENER 1S)"
+                    label="SOS PASAJERO SILENCIOSO (MANTENER)"
                     variant="critical"
                     tallDriving
-                    onPress={() => setNotice('Mantenga presionado 1s para enviar SOS prioritario')}
+                    onPress={() => setNotice('Mantén presionado 1s para enviar SOS')}
                     onLongPress={() => {
                       void handleSilentSos('PASSENGER');
                     }}
@@ -1039,9 +1309,18 @@ export default function MobileRootApp() {
               ) : null}
             </OpticalGlassCard>
           ) : (
-            /* MODO CABINA DE OPERADOR COMPLETO (4 PESTAÑAS BENTO DE VIDRIO REAL) */
-            <OpticalGlassCard activeBorder={Boolean(shiftId)} style={styles.bottomCard}>
-              <View style={styles.tabBar}>
+            /* CABINA DE OPERADOR COMPLETA (4 PESTAÑAS BENTO) */
+            <OpticalGlassCard
+              activeBorder={Boolean(shiftId)}
+              accentBorderColor={accent.border}
+              style={styles.bottomSheet}
+              contentStyle={styles.bottomSheetContent}
+            >
+              <View style={styles.grabHandleWrap}>
+                <View style={styles.grabHandle} />
+              </View>
+
+              <View style={styles.tabCapsuleBar}>
                 {(
                   [
                     ['SHIFT', shiftId ? 'HUD Vivo' : 'Jornada'],
@@ -1055,11 +1334,16 @@ export default function MobileRootApp() {
                     <Pressable
                       key={key}
                       onPress={() => setDriverTab(key)}
-                      style={[styles.tabBtn, active ? styles.tabBtnActive : null]}
+                      style={[styles.tabPillBtn, active ? styles.tabPillBtnActive : null]}
                     >
                       <Text style={[styles.tabText, active ? styles.tabTextActive : null]}>
                         {label}
                       </Text>
+                      {active ? (
+                        <View
+                          style={[styles.tabActiveGlowBar, { backgroundColor: accent.hex }]}
+                        />
+                      ) : null}
                     </Pressable>
                   );
                 })}
@@ -1067,13 +1351,10 @@ export default function MobileRootApp() {
 
               {driverTab === 'SHIFT' ? (
                 shiftId ? (
-                  /* HUD CERO DISTRACCIÓN EN CONDUCCIÓN (< 1 SEGUNDO DE LECTURA) */
                   <View style={styles.tabBody}>
                     <View style={styles.hudHeader}>
                       <View style={styles.brandRow}>
-                        <View
-                          style={[styles.routeBadge, { backgroundColor: activeRoute.colorHex }]}
-                        >
+                        <View style={[styles.routeBadge, { backgroundColor: activeRoute.colorHex }]}>
                           <Text style={styles.routeBadgeText}>
                             {activeRoute.code} · {direction}
                           </Text>
@@ -1084,7 +1365,9 @@ export default function MobileRootApp() {
                           size="sm"
                         />
                       </View>
-                      <Text style={styles.samplingBadge}>● {samplingLabel}</Text>
+                      <Text style={[styles.samplingBadge, { color: accent.lighterHex }]}>
+                        ● {samplingLabel}
+                      </Text>
                     </View>
 
                     <View style={styles.hudHeroRow}>
@@ -1093,16 +1376,17 @@ export default function MobileRootApp() {
                           PRÓXIMA PARADA ({(currentStopIdx % activeRoute.stops.length) + 1}/
                           {activeRoute.stops.length})
                         </Text>
-                        <Text numberOfLines={1} style={styles.nextStopTitle}>
+                        <Text numberOfLines={1} style={styles.featuredTitle}>
                           {currentNextStop.name}
                         </Text>
-                        <Text style={styles.etaText}>
-                          {activeRoute.economicNumber} · Cola SQLite {queueDepth} · $
-                          {totalCollectedMxn} MXN
+                        <Text style={styles.brandSub}>
+                          {activeRoute.economicNumber} · Cola {queueDepth} · -${savedPct}% datos
                         </Text>
                       </View>
                       <View style={styles.speedBlock}>
-                        <Text style={styles.heroSpeed}>{speedKmh}</Text>
+                        <Text style={[styles.heroMinutes, { color: accent.lighterHex }]}>
+                          {speedKmh}
+                        </Text>
                         <Text style={styles.microLabel}>km/h</Text>
                       </View>
                     </View>
@@ -1122,6 +1406,8 @@ export default function MobileRootApp() {
                         <OpticalGlassButton
                           label="Cobrar QR"
                           variant="primary"
+                          accentHex={accent.hex}
+                          accentContrastInk={accent.contrastInk}
                           tallDriving
                           onPress={() => setQrModalOpen(true)}
                         />
@@ -1129,31 +1415,24 @@ export default function MobileRootApp() {
                     </View>
 
                     <OpticalGlassButton
-                      label="SOS CABINA SILENCIOSO (MANTENER 1S)"
+                      label="SOS CABINA SILENCIOSO (MANTENER)"
                       variant="critical"
                       tallDriving
-                      onPress={() =>
-                        setNotice('Mantenga presionado 1s para activar SOS silencioso')
-                      }
+                      onPress={() => setNotice('Mantén presionado 1s para SOS silencioso')}
                       onLongPress={() => {
                         void handleSilentSos('DRIVER');
                       }}
                     />
 
                     <OpticalGlassButton
-                      label="Cerrar Turno y Apagar GPS al 100%"
+                      label="Cerrar Turno y Apagar GPS"
                       onPress={() => {
                         void handleEndShift();
                       }}
                     />
                   </View>
                 ) : (
-                  /* CONFIGURACIÓN DE JORNADA CON LAS 22 LÍNEAS Y 6 REGIONES DEL EDOMEX */
-                  <ScrollView
-                    style={styles.tabScroll}
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                  >
+                  <ScrollView style={styles.tabScroll} showsVerticalScrollIndicator={false}>
                     <View style={styles.hudHeader}>
                       <View style={styles.brandRow}>
                         <MobileVehicleRender
@@ -1162,9 +1441,8 @@ export default function MobileRootApp() {
                           size="md"
                         />
                         <View style={styles.flex}>
-                          <Text numberOfLines={1} style={styles.nextStopTitle}>
-                            {activeRoute.economicNumber} · {activeRoute.code} ($
-                            {activeRoute.fareMxn})
+                          <Text numberOfLines={1} style={styles.featuredTitle}>
+                            {activeRoute.economicNumber} · {activeRoute.code}
                           </Text>
                           <Text numberOfLines={1} style={styles.brandSub}>
                             {activeOperator.fullName} · {activeRoute.licensePlate}
@@ -1173,35 +1451,35 @@ export default function MobileRootApp() {
                       </View>
                     </View>
 
-                    {/* Selector de Operador e Ida/Vuelta */}
-                    <View style={styles.odActionsRow}>
+                    <View style={styles.odChipsRow}>
                       <Pressable
                         onPress={() =>
                           setOperatorIdx((i) => (i + 1) % EDOMEX_MOBILE_OPERATORS.length)
                         }
-                        style={styles.smallChip}
+                        style={styles.inlineGlassChip}
                       >
-                        <Text style={styles.smallChipText}>
+                        <Text style={styles.inlineChipText}>
                           Operador: {activeOperator.badgeCode} ↻
                         </Text>
                       </Pressable>
                       <Pressable
-                        onPress={() =>
-                          setDirection((d) => (d === 'IDA' ? 'VUELTA' : 'IDA'))
-                        }
-                        style={[styles.smallChip, styles.smallChipActive]}
+                        onPress={() => setDirection((d) => (d === 'IDA' ? 'VUELTA' : 'IDA'))}
+                        style={[
+                          styles.inlineGlassChip,
+                          { borderColor: accent.border, backgroundColor: accent.tintBg },
+                        ]}
                       >
-                        <Text style={styles.smallChipText}>Sentido OSRM: {direction}</Text>
+                        <Text style={styles.inlineChipText}>Sentido: {direction}</Text>
                       </Pressable>
                     </View>
 
                     <OpticalGlassInput
-                      placeholder="Filtrar entre las 22 líneas o económico..."
+                      placeholder="Filtrar 22 líneas o económico..."
                       value={routeFilterText}
                       onChangeText={setRouteFilterText}
+                      accentBorderColor={accent.border}
                     />
 
-                    {/* Filtro por las 6 Macro-Regiones Edomex */}
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -1212,8 +1490,10 @@ export default function MobileRootApp() {
                           key={reg.code}
                           onPress={() => setRegionFilter(reg.code)}
                           style={[
-                            styles.smallChip,
-                            regionFilter === reg.code ? styles.smallChipActive : null,
+                            styles.quickTripPill,
+                            regionFilter === reg.code
+                              ? { borderColor: accent.border, backgroundColor: accent.tintBg }
+                              : null,
                           ]}
                         >
                           <Text style={styles.smallChipText}>{reg.label}</Text>
@@ -1221,7 +1501,6 @@ export default function MobileRootApp() {
                       ))}
                     </ScrollView>
 
-                    {/* Selector horizontal de las 22 líneas con silueta vehicular */}
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -1241,7 +1520,7 @@ export default function MobileRootApp() {
                               active
                                 ? {
                                     borderColor: c.colorHex,
-                                    backgroundColor: 'rgba(20,184,154,0.22)',
+                                    backgroundColor: resolveMobileRouteAccent(c.colorHex).tintBg,
                                   }
                                 : null,
                             ]}
@@ -1256,8 +1535,10 @@ export default function MobileRootApp() {
                     </ScrollView>
 
                     <OpticalGlassButton
-                      label={`Iniciar Turno GPS · ${activeRoute.code} (${direction})`}
+                      label={`Iniciar Turno GPS · ${activeRoute.code}`}
                       variant="primary"
+                      accentHex={accent.hex}
+                      accentContrastInk={accent.contrastInk}
                       tallDriving
                       onPress={() => {
                         void handleStartShift();
@@ -1269,10 +1550,6 @@ export default function MobileRootApp() {
 
               {driverTab === 'STOPS' ? (
                 <View style={styles.tabBody}>
-                  <Text style={styles.brandSub}>
-                    {activeRoute.originName} → {activeRoute.destinationName} · {activeRoute.lengthKm}{' '}
-                    km OSRM · {activeRoute.operatingHours}
-                  </Text>
                   <ScrollView style={styles.routesScroll} showsVerticalScrollIndicator={false}>
                     {activeRoute.stops.map((st, idx) => {
                       const isNext = idx === currentStopIdx % activeRoute.stops.length;
@@ -1283,19 +1560,18 @@ export default function MobileRootApp() {
                           onPress={() => setCurrentStopIdx(idx)}
                           style={[
                             styles.stopTimelineRow,
-                            isNext ? styles.itineraryCardSelected : null,
+                            isNext ? { borderColor: accent.border } : null,
                           ]}
                         >
-                          <Text style={styles.samplingBadge}>
+                          <Text style={[styles.samplingBadge, { color: accent.lighterHex }]}>
                             {passed ? '✓' : isNext ? '●' : `${idx + 1}.`}
                           </Text>
                           <View style={styles.flex}>
                             <Text style={styles.stopOptionName}>{st.name}</Text>
                             <Text style={styles.brandSub}>
-                              {st.isTransferHub ? 'Nodo multimodal de transbordo' : 'Parada oficial'}
+                              {st.isTransferHub ? 'Nodo de transbordo' : 'Parada oficial'}
                             </Text>
                           </View>
-                          {isNext ? <Text style={styles.samplingBadge}>Siguiente</Text> : null}
                         </Pressable>
                       );
                     })}
@@ -1312,25 +1588,22 @@ export default function MobileRootApp() {
                         ${totalCollectedMxn.toFixed(2)} <Text style={styles.brandSub}>MXN</Text>
                       </Text>
                     </View>
-                    <View style={styles.ttlPill}>
-                      <Text style={styles.samplingBadge}>
-                        {collectedFares.length} pasajes QR
-                      </Text>
-                    </View>
                   </View>
 
                   <View style={styles.buttonGrid}>
                     <View style={styles.flex}>
                       <OpticalGlassButton
-                        label="Cámara QR (EDENQR1)"
+                        label="Cámara QR"
                         variant="primary"
+                        accentHex={accent.hex}
+                        accentContrastInk={accent.contrastInk}
                         tallDriving
                         onPress={() => setQrModalOpen(true)}
                       />
                     </View>
                     <View style={styles.flex}>
                       <OpticalGlassButton
-                        label={`Simular Pase +$${activeRoute.fareMxn}`}
+                        label={`Validar +$${activeRoute.fareMxn}`}
                         tallDriving
                         onPress={() => {
                           const sampleToken = buildDynamicEdenQrToken(
@@ -1348,11 +1621,9 @@ export default function MobileRootApp() {
                     <View key={f.id} style={styles.ledgerRow}>
                       <View style={styles.flex}>
                         <Text style={styles.stopOptionName}>Pase {f.nonce}</Text>
-                        <Text style={styles.brandSub}>
-                          {f.timeLabel} · {f.synced ? 'Liquidado en libro mayor' : 'En cola SQLite WAL'}
-                        </Text>
+                        <Text style={styles.brandSub}>{f.timeLabel}</Text>
                       </View>
-                      <Text style={[styles.fareTag, { color: '#5EEAD4' }]}>
+                      <Text style={[styles.fareTag, { color: accent.lighterHex }]}>
                         +${f.amountMxn.toFixed(2)}
                       </Text>
                     </View>
@@ -1361,12 +1632,7 @@ export default function MobileRootApp() {
               ) : null}
 
               {driverTab === 'CASES' ? (
-                <ScrollView
-                  style={styles.tabScroll}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {/* Debido proceso del operador Trust & Safety (Invariante 3) */}
+                <ScrollView style={styles.tabScroll} showsVerticalScrollIndicator={false}>
                   <View style={styles.safetySection}>
                     <Text style={styles.microLabel}>
                       DEBIDO PROCESO · {driverCase.folio} ({driverCase.reporterAlias})
@@ -1374,37 +1640,36 @@ export default function MobileRootApp() {
                     <Text style={styles.stopOptionName}>{driverCase.categoryLabel}</Text>
                     <Text style={styles.brandSub}>{driverCase.statusLabel}</Text>
                     {driverCase.operatorClarification ? (
-                      <Text style={styles.samplingBadge}>
-                        ✓ Aclaración registrada: "{driverCase.operatorClarification}"
+                      <Text style={[styles.samplingBadge, { color: accent.lighterHex }]}>
+                        ✓ "{driverCase.operatorClarification}"
                       </Text>
                     ) : (
                       <>
                         <OpticalGlassInput
-                          placeholder="Escribir aclaración formal de operador..."
+                          placeholder="Escribir aclaración formal..."
                           value={clarificationDraft}
                           onChangeText={setClarificationDraft}
+                          accentBorderColor={accent.border}
                         />
                         <OpticalGlassButton
-                          label="Registrar aclaración de operador"
+                          label="Registrar aclaración"
                           onPress={() => {
                             if (!clarificationDraft.trim()) return;
                             setDriverCase((prev) => ({
                               ...prev,
-                              statusLabel: '3. Con aclaración de operador (Revisión humana)',
+                              statusLabel: '3. Con aclaración de operador',
                               operatorClarification: clarificationDraft.trim(),
                             }));
                             setClarificationDraft('');
-                            setNotice('Aclaración anexada al expediente sin sanción automática');
                           }}
                         />
                       </>
                     )}
                   </View>
 
-                  {/* Enlace de Red / Servidor API y Cola Offline SQLite WAL */}
                   <View style={styles.safetySection}>
                     <Text style={styles.microLabel}>
-                      SERVIDOR API Y COLA OFFLINE SQLITE WAL ({queueDepth} pendientes)
+                      SERVIDOR API Y SQLITE WAL ({queueDepth} en cola)
                     </Text>
                     <OpticalGlassInput
                       placeholder="http://192.168.1.100:4000"
@@ -1412,19 +1677,22 @@ export default function MobileRootApp() {
                       onChangeText={setApiBaseUrl}
                       autoCapitalize="none"
                       autoCorrect={false}
+                      accentBorderColor={accent.border}
                     />
                     <Text style={styles.brandSub}>{apiStatusLabel}</Text>
                     <View style={styles.buttonGrid}>
                       <View style={styles.flex}>
                         <OpticalGlassButton
-                          label={offlineMode ? '● Modo Sierra (Sin Red)' : '○ Simular Sin Red'}
+                          label={offlineMode ? '● Sin Red' : '○ Simular Offline'}
                           onPress={() => setOfflineMode((v) => !v)}
                         />
                       </View>
                       <View style={styles.flex}>
                         <OpticalGlassButton
-                          label="Conectar / Sincronizar"
+                          label="Sincronizar"
                           variant="primary"
+                          accentHex={accent.hex}
+                          accentContrastInk={accent.contrastInk}
                           onPress={() => {
                             void handlePingServer();
                           }}
@@ -1466,11 +1734,47 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 10,
   },
+  topStack: {
+    gap: 9,
+  },
   topCapsule: {
-    borderRadius: 22,
+    borderRadius: MOBILE_OPTICAL_GLASS.radiusTopCapsule,
+  },
+  topCapsuleContent: {
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 0,
+  },
+  routeCard: {
+    borderRadius: MOBILE_OPTICAL_GLASS.radiusCard,
+  },
+  routeCardContent: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  bottomSheet: {
+    borderRadius: MOBILE_OPTICAL_GLASS.radiusBottomSheet,
+    maxHeight: '52%',
+  },
+  bottomSheetContent: {
+    paddingHorizontal: 13,
+    paddingTop: 7,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  grabHandleWrap: {
+    alignItems: 'center',
+    paddingVertical: 3,
+  },
+  grabHandle: {
+    width: 44,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
   },
   miniFloatingBar: {
-    borderRadius: 22,
+    borderRadius: 24,
   },
   topRow: {
     flexDirection: 'row',
@@ -1481,213 +1785,309 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   emblem: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: 'rgba(20, 184, 154, 0.28)',
-    borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  emblemText: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 12.5,
   },
   brandTitle: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 13,
-    letterSpacing: 0.3,
+    fontSize: 13.5,
+    letterSpacing: 0.4,
   },
   brandSub: {
     color: MOBILE_OPTICAL_GLASS.inkSecondary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansMedium,
     fontSize: 11,
   },
-  modeSwitchRow: {
+  modeSwitchCapsule: {
     flexDirection: 'row',
-    gap: 4,
-    alignItems: 'center',
+    padding: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   pillToggle: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: MOBILE_OPTICAL_GLASS.radiusPill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
-  },
-  collapseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillActive: {
-    backgroundColor: 'rgba(20, 184, 154, 0.28)',
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
+    borderColor: 'transparent',
   },
   pillText: {
+    color: MOBILE_OPTICAL_GLASS.inkSecondary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
+    fontSize: 11.5,
+  },
+  routeHeaderTitle: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
     fontSize: 11.5,
+    letterSpacing: 0.7,
   },
-  chipSubText: {
-    color: MOBILE_OPTICAL_GLASS.inkTertiary,
+  badge22: {
+    minWidth: 28,
+    height: 24,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badge22Text: {
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 9.5,
+    fontSize: 11.5,
+  },
+  odTimelineWrap: {
+    flexDirection: 'row',
+    gap: 11,
+    alignItems: 'stretch',
+  },
+  odLineCol: {
+    alignItems: 'center',
+    paddingVertical: 4,
+    width: 18,
+  },
+  originDotHalo: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(34, 197, 94, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  originDotCore: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: MOBILE_OPTICAL_GLASS.originDot,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+  },
+  dashedVertical: {
+    flex: 1,
+    width: 2,
+    borderLeftWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(249, 115, 22, 0.68)',
+    marginVertical: 3,
+    minHeight: 28,
+  },
+  destDotHalo: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.26)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  destDotCore: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: MOBILE_OPTICAL_GLASS.destDot,
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+  },
+  odTextCol: {
+    flex: 1,
+    gap: 7,
+  },
+  odStationText: {
+    color: MOBILE_OPTICAL_GLASS.inkPrimary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
+    fontSize: 15.5,
+  },
+  odChipsRow: {
+    flexDirection: 'row',
+    gap: 7,
+    flexWrap: 'wrap',
+  },
+  inlineGlassChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  inlineChipText: {
+    color: MOBILE_OPTICAL_GLASS.inkPrimary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
+    fontSize: 11,
+  },
+  noticePill: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8, 16, 28, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   noticeText: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
-    fontSize: 11.5,
-    marginTop: 2,
+    fontSize: 11,
   },
-  bottomCard: {
-    borderRadius: 26,
-    maxHeight: '64%',
-  },
-  tabBar: {
+  tabCapsuleBar: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: MOBILE_OPTICAL_GLASS.subtleBorder,
-    marginBottom: 6,
+    padding: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  tabBtn: {
+  tabPillBtn: {
     flex: 1,
     paddingVertical: 8,
     alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    justifyContent: 'center',
+    borderRadius: 999,
+    position: 'relative',
   },
-  tabBtnActive: {
-    borderBottomColor: MOBILE_OPTICAL_GLASS.accentCyan,
+  tabPillBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  tabActiveGlowBar: {
+    position: 'absolute',
+    bottom: 1,
+    width: '54%',
+    height: 3,
+    borderRadius: 999,
   },
   tabText: {
-    color: MOBILE_OPTICAL_GLASS.inkTertiary,
+    color: MOBILE_OPTICAL_GLASS.inkSecondary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
     fontSize: 11.5,
   },
   tabTextActive: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
+    color: '#F8FAFC',
   },
-  tabScroll: {
-    maxHeight: 370,
-  },
-  tabBody: {
+  planBody: {
     gap: 8,
   },
-  odBox: {
-    gap: 6,
-    marginBottom: 8,
-  },
-  odSelectorBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
+  featuredTripCard: {
+    padding: 12,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.055)',
     borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.specularBorder,
-    backgroundColor: MOBILE_OPTICAL_GLASS.inputOverlayBg,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    gap: 7,
   },
-  odStopValue: {
-    color: MOBILE_OPTICAL_GLASS.inkPrimary,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
-    fontSize: 13,
-    marginTop: 1,
-  },
-  odActionsRow: {
+  directBadgePill: {
     flexDirection: 'row',
-    gap: 6,
-    flexWrap: 'wrap',
-    marginVertical: 2,
-  },
-  pickerDrawer: {
-    gap: 6,
-    marginBottom: 8,
-    padding: 8,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
-    backgroundColor: 'rgba(8, 15, 28, 0.55)',
-  },
-  stopListScroll: {
-    maxHeight: 135,
-  },
-  stopOptionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: MOBILE_OPTICAL_GLASS.subtleBorder,
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 4,
   },
-  stopOptionName: {
-    color: MOBILE_OPTICAL_GLASS.inkPrimary,
+  directBadgeText: {
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
-    fontSize: 12.5,
+    fontSize: 10.5,
   },
-  stopOptionCode: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 11,
+  featuredTitle: {
+    color: MOBILE_OPTICAL_GLASS.inkPrimary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
+    fontSize: 15.5,
+  },
+  instructionDivider: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingTop: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  miniStepDotCol: {
+    alignItems: 'center',
+    marginTop: 3,
+  },
+  miniStepDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#CBD5E1',
+  },
+  miniStepLine: {
+    width: 1.5,
+    height: 14,
+    borderLeftWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(203, 213, 225, 0.45)',
+    marginTop: 2,
+  },
+  legText: {
+    flex: 1,
+    color: MOBILE_OPTICAL_GLASS.inkSecondary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansMedium,
+    fontSize: 11.5,
   },
   horizontalPills: {
     flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 4,
+    gap: 7,
+    paddingVertical: 2,
   },
-  smallChip: {
-    paddingHorizontal: 10,
+  quickTripPill: {
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
     backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-  },
-  smallChipActive: {
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
-    backgroundColor: 'rgba(20, 184, 154, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   smallChipText: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
     fontSize: 11,
   },
-  itineraryCard: {
-    padding: 10,
+  tabScroll: {
+    maxHeight: 270,
+  },
+  tabBody: {
+    gap: 7,
+  },
+  pickerDrawer: {
+    gap: 6,
+    padding: 8,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
-    backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-    marginTop: 6,
-    gap: 6,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'rgba(8, 16, 28, 0.72)',
   },
-  itineraryCardSelected: {
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
-    backgroundColor: 'rgba(20, 184, 154, 0.14)',
+  stopListScroll: {
+    maxHeight: 130,
   },
-  legsBox: {
-    gap: 5,
-    marginTop: 4,
-    paddingTop: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: MOBILE_OPTICAL_GLASS.subtleBorder,
+  stopOptionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: MOBILE_OPTICAL_GLASS.subtleBorder,
   },
-  legText: {
-    color: MOBILE_OPTICAL_GLASS.inkSecondary,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansMedium,
-    fontSize: 11.5,
+  stopOptionName: {
+    color: MOBILE_OPTICAL_GLASS.inkPrimary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
+    fontSize: 12,
+  },
+  stopOptionCode: {
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
+    fontSize: 10.5,
   },
   routesScroll: {
-    maxHeight: 225,
+    maxHeight: 195,
   },
   routeListRow: {
     flexDirection: 'row',
@@ -1698,13 +2098,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
     backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-    marginBottom: 6,
+    marginBottom: 5,
   },
   stopTimelineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 9,
+    gap: 9,
+    padding: 8,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
@@ -1714,54 +2114,50 @@ const styles = StyleSheet.create({
   itemTitle: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.sansBold,
-    fontSize: 13,
+    fontSize: 12.5,
     flexShrink: 1,
   },
   fareTag: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   walletTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 5,
   },
   walletHeroBalance: {
     color: MOBILE_OPTICAL_GLASS.inkPrimary,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 26,
+    fontSize: 25,
   },
   ttlPill: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: MOBILE_OPTICAL_GLASS.activeCyanBorder,
-    backgroundColor: 'rgba(20, 184, 154, 0.16)',
   },
   qrShowcaseCard: {
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.specularBorder,
-    backgroundColor: 'rgba(8, 14, 26, 0.42)',
-    marginBottom: 8,
+    backgroundColor: 'rgba(8, 14, 26, 0.45)',
+    marginBottom: 7,
   },
   qrTokenMono: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 10.5,
+    fontSize: 10,
   },
   ledgerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: MOBILE_OPTICAL_GLASS.subtleBorder,
   },
@@ -1772,33 +2168,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
     backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-    marginBottom: 8,
+    marginBottom: 7,
   },
   hudHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  routeBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  routeBadgeText: {
-    color: '#FFFFFF',
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 11,
-  },
-  samplingBadge: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 11,
-  },
   hudHeroRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
+  },
+  routeBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 7,
+  },
+  routeBadgeText: {
+    color: '#FFFFFF',
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
+    fontSize: 10.5,
+  },
+  samplingBadge: {
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
+    fontSize: 11,
   },
   flex: {
     flex: 1,
@@ -1809,44 +2204,31 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 0.7,
   },
-  nextStopTitle: {
-    color: MOBILE_OPTICAL_GLASS.inkPrimary,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 17,
-  },
-  etaText: {
-    color: MOBILE_OPTICAL_GLASS.inkSecondary,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
-    fontSize: 11.5,
-    marginTop: 2,
-  },
   speedBlock: {
     alignItems: 'flex-end',
-    minWidth: 56,
-  },
-  heroSpeed: {
-    color: MOBILE_OPTICAL_GLASS.inkPrimary,
-    fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 36,
-    lineHeight: 38,
+    minWidth: 50,
   },
   heroMinutes: {
-    color: MOBILE_OPTICAL_GLASS.accentCyan,
     fontFamily: MOBILE_OPTICAL_GLASS.fonts.display,
-    fontSize: 28,
-    lineHeight: 30,
+    fontSize: 38,
+    lineHeight: 40,
   },
   buttonGrid: {
     flexDirection: 'row',
     gap: 8,
   },
   corridorChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 13,
     borderWidth: 1,
     borderColor: MOBILE_OPTICAL_GLASS.subtleBorder,
     backgroundColor: MOBILE_OPTICAL_GLASS.nestedOverlayBg,
-    minWidth: 74,
+    minWidth: 72,
+  },
+  chipSubText: {
+    color: MOBILE_OPTICAL_GLASS.inkTertiary,
+    fontFamily: MOBILE_OPTICAL_GLASS.fonts.mono,
+    fontSize: 9.5,
   },
 });

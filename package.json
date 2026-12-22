@@ -15,12 +15,14 @@
     "build": "npm run build:packages && npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p apps/driver-mobile-expo/tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "dev:api": "npm run dev --workspace=@eden/mobility-api",
     "dev:console": "npm run dev --workspace=@eden/web-console",
     "dev:driver": "npm run dev --workspace=@eden/driver-app",
     "dev:citizen": "npm run dev --workspace=@eden/citizen-app"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.13.10",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

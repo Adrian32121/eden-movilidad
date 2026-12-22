@@ -6,78 +6,84 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', monospace;
 
-  /* Vidrio Óptico Luminoso Solar Translúcido (0.36 - 0.46 alfa, mapa borroso real detrás) */
-  --surface-canvas: #E6EEF4;
+  /* Acento dinámico por ruta activa (transición suave de 280ms) */
+  --route-accent: #14b89a;
+  --route-accent-rgb: 20, 184, 154;
+  --route-accent-end: #2dd4bf;
+  --route-accent-ink: #041016;
+
+  /* Vidrio Óptico Luminoso Solar Translúcido */
+  --surface-canvas: #e6eef4;
   --surface-panel: rgba(255, 255, 255, 0.42);
-  --surface-elevated: rgba(255, 255, 255, 0.26);
+  --surface-elevated: rgba(255, 255, 255, 0.28);
   --surface-muted: rgba(255, 255, 255, 0.34);
   --glass-bg: linear-gradient(
     145deg,
     rgba(255, 255, 255, 0.46) 0%,
     rgba(241, 247, 252, 0.34) 100%
   );
-  --glass-nested-bg: rgba(255, 255, 255, 0.24);
-  --glass-input-bg: rgba(255, 255, 255, 0.30);
-  --glass-input-hover: rgba(255, 255, 255, 0.44);
+  --glass-nested-bg: rgba(255, 255, 255, 0.30);
+  --glass-input-bg: rgba(255, 255, 255, 0.32);
+  --glass-input-hover: rgba(255, 255, 255, 0.48);
   --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-border-active: rgba(11, 110, 95, 0.55);
+  --glass-border-active: rgba(var(--route-accent-rgb), 0.62);
   --glass-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
     inset 0 -1px 0 0 rgba(255, 255, 255, 0.28),
-    0 20px 48px -12px rgba(15, 23, 42, 0.20);
+    0 20px 48px -12px rgba(15, 23, 42, 0.22);
   --border-subtle: rgba(15, 23, 42, 0.13);
-  --border-strong: rgba(15, 23, 42, 0.23);
-  --ink-primary: #070D16;
-  --ink-secondary: #1E293B;
-  --ink-muted: #334155;
-  --option-bg: #FFFFFF;
-  --accent-eden: #0B6E5F;
-  --accent-eden-hover: #085549;
-  --accent-eden-soft: rgba(11, 110, 95, 0.16);
-  --accent-eden-contrast: #FFFFFF;
-  --status-warning: #B45309;
+  --border-strong: rgba(15, 23, 42, 0.22);
+  --ink-primary: #070d16;
+  --ink-secondary: #1e293b;
+  --ink-muted: #475569;
+  --option-bg: #ffffff;
+  --accent-eden: var(--route-accent);
+  --accent-eden-hover: var(--route-accent-end);
+  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.18);
+  --accent-eden-contrast: var(--route-accent-ink);
+  --status-warning: #b45309;
   --status-warning-bg: rgba(217, 119, 6, 0.18);
-  --status-critical: #DC2626;
-  --status-critical-bg: rgba(220, 38, 38, 0.16);
-  --glass-text-shadow: 0 1px 1px rgba(255, 255, 255, 0.45);
+  --status-critical: #e5484d;
+  --status-critical-bg: rgba(229, 72, 77, 0.16);
+  --glass-text-shadow: 0 1px 1px rgba(255, 255, 255, 0.42);
   color-scheme: light;
 }
 
 [data-theme='night'] {
-  /* Cristal Óptico Nocturno Translúcido (0.30 - 0.38 alfa, calles luminosas desenfocadas detrás) */
-  --surface-canvas: #050811;
-  --surface-panel: rgba(12, 19, 34, 0.35);
+  /* Cristal Óptico Nocturno Azul-Pizarra Profundo (0.30 - 0.38 alfa, calles neón desenfocadas detrás) */
+  --surface-canvas: #08101c;
+  --surface-panel: rgba(16, 25, 39, 0.36);
   --surface-elevated: rgba(255, 255, 255, 0.06);
-  --surface-muted: rgba(255, 255, 255, 0.10);
+  --surface-muted: rgba(255, 255, 255, 0.09);
   --glass-bg: linear-gradient(
-    145deg,
-    rgba(14, 22, 40, 0.38) 0%,
-    rgba(9, 15, 28, 0.28) 100%
+    155deg,
+    rgba(22, 34, 52, 0.42) 0%,
+    rgba(13, 22, 36, 0.34) 100%
   );
   --glass-nested-bg: rgba(255, 255, 255, 0.055);
   --glass-input-bg: rgba(255, 255, 255, 0.075);
-  --glass-input-hover: rgba(255, 255, 255, 0.115);
-  --glass-border: rgba(255, 255, 255, 0.24);
-  --glass-border-active: rgba(45, 212, 191, 0.58);
+  --glass-input-hover: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-border-active: rgba(var(--route-accent-rgb), 0.62);
   --glass-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 0 rgba(45, 212, 191, 0.08),
-    0 24px 54px -12px rgba(2, 6, 23, 0.58);
-  --border-subtle: rgba(255, 255, 255, 0.13);
-  --border-strong: rgba(255, 255, 255, 0.23);
-  --ink-primary: #F8FAFC;
-  --ink-secondary: #DBE5F0;
-  --ink-muted: #A5B4C7;
-  --option-bg: #0B1322;
-  --accent-eden: #14B89A;
-  --accent-eden-hover: #109E84;
-  --accent-eden-soft: rgba(20, 184, 154, 0.22);
-  --accent-eden-contrast: #04120F;
-  --status-warning: #FBBF24;
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 0 rgba(var(--route-accent-rgb), 0.10),
+    0 24px 56px -14px rgba(2, 6, 18, 0.72);
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --ink-primary: #f8fafc;
+  --ink-secondary: #c9d6e5;
+  --ink-muted: #93a4ba;
+  --option-bg: #0c1524;
+  --accent-eden: var(--route-accent);
+  --accent-eden-hover: var(--route-accent-end);
+  --accent-eden-soft: rgba(var(--route-accent-rgb), 0.20);
+  --accent-eden-contrast: var(--route-accent-ink);
+  --status-warning: #fbbf24;
   --status-warning-bg: rgba(245, 158, 11, 0.20);
-  --status-critical: #F87171;
-  --status-critical-bg: rgba(239, 68, 68, 0.22);
-  --glass-text-shadow: 0 1px 2px rgba(2, 6, 23, 0.52);
+  --status-critical: #f05252;
+  --status-critical-bg: rgba(240, 82, 82, 0.22);
+  --glass-text-shadow: 0 1px 2px rgba(2, 6, 20, 0.55);
   color-scheme: dark;
 }
 
@@ -101,6 +107,12 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+.route-accent-scope {
+  transition:
+    --route-accent 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 h1,
 h2,
 h3 {
@@ -114,7 +126,7 @@ h3 {
   font-weight: 800;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.02;
+  line-height: 0.96;
 }
 
 .font-mono-tabular {
@@ -132,24 +144,301 @@ h3 {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   text-shadow: var(--glass-text-shadow);
+  transition:
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-nested,
 .civic-elevated {
   background-color: var(--glass-nested-bg);
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  transition:
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-pill {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(210%) contrast(1.05);
-  -webkit-backdrop-filter: blur(20px) saturate(210%) contrast(1.05);
+  backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
+  -webkit-backdrop-filter: blur(20px) saturate(215%) contrast(1.06);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   text-shadow: var(--glass-text-shadow);
   border-radius: 9999px;
+}
+
+/* Cápsulas exactas de la referencia 1:1 */
+.exact-top-capsule {
+  border-radius: 26px;
+}
+
+.exact-route-card {
+  border-radius: 24px;
+}
+
+.exact-bottom-sheet {
+  border-radius: 30px;
+}
+
+/* Emblema EM con halo luminoso dinámico por ruta */
+.exact-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(
+    145deg,
+    rgba(var(--route-accent-rgb), 0.30) 0%,
+    rgba(var(--route-accent-rgb), 0.14) 100%
+  );
+  border: 1.5px solid rgba(var(--route-accent-rgb), 0.78);
+  box-shadow:
+    0 0 22px rgba(var(--route-accent-rgb), 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  color: var(--route-accent-end);
+  transition:
+    background 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Switch segmentado Pasajero | Cabina */
+.exact-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.exact-mode-btn {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.exact-mode-btn[data-active='true'] {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--route-accent-rgb), 0.34) 0%,
+    rgba(var(--route-accent-rgb), 0.22) 100%
+  );
+  border-color: rgba(var(--route-accent-rgb), 0.78);
+  color: #f8fafc;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 16px rgba(var(--route-accent-rgb), 0.35);
+}
+
+/* Badge cuadrado redondeado [22] */
+.exact-badge-22 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(var(--route-accent-rgb), 0.22);
+  border: 1px solid rgba(var(--route-accent-rgb), 0.52);
+  color: var(--route-accent-end);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  transition:
+    background 280ms ease,
+    border-color 280ms ease,
+    color 280ms ease;
+}
+
+/* Controles cuadrados flotantes a la derecha del mapa ([22], [+], [Capas]) */
+.exact-map-ctrl {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px) saturate(215%);
+  -webkit-backdrop-filter: blur(20px) saturate(215%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition:
+    border-color 280ms ease,
+    background 280ms ease,
+    box-shadow 280ms ease,
+    color 280ms ease;
+}
+
+.exact-map-ctrl[data-active='true'] {
+  background: linear-gradient(
+    145deg,
+    rgba(var(--route-accent-rgb), 0.36) 0%,
+    rgba(var(--route-accent-rgb), 0.18) 100%
+  );
+  border-color: rgba(var(--route-accent-rgb), 0.72);
+  color: var(--route-accent-end);
+  box-shadow: 0 0 18px rgba(var(--route-accent-rgb), 0.32), var(--glass-shadow);
+}
+
+/* Barra cápsula de 4 pestañas Viajar | 22 Líneas | Pase QR | Seguridad */
+.exact-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.exact-tab {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 6px;
+  border-radius: 9999px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 240ms ease,
+    color 240ms ease;
+}
+
+.exact-tab[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.10);
+  color: #f8fafc;
+}
+
+[data-theme='solar'] .exact-tab[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.78);
+  color: #070d16;
+}
+
+.exact-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 18% 1px;
+  border-block-end: 3px solid var(--route-accent);
+  border-radius: 9999px;
+  filter: drop-shadow(0 0 8px rgba(var(--route-accent-rgb), 0.90));
+  transition:
+    border-color 280ms ease,
+    filter 280ms ease;
+}
+
+/* Píldora 'Viaje directo • MXB-L1' */
+.route-accent-pill {
+  background: rgba(var(--route-accent-rgb), 0.22);
+  border: 1px solid rgba(var(--route-accent-rgb), 0.45);
+  color: var(--route-accent-end);
+  transition:
+    background 280ms ease,
+    border-color 280ms ease,
+    color 280ms ease;
+}
+
+[data-theme='solar'] .route-accent-pill {
+  color: var(--ink-primary);
+}
+
+/* Cifra gigante de minutos ('35') */
+.route-accent-hero {
+  color: var(--route-accent-end);
+  text-shadow: 0 0 26px rgba(var(--route-accent-rgb), 0.45);
+  transition:
+    color 280ms ease,
+    text-shadow 280ms ease;
+}
+
+[data-theme='solar'] .route-accent-hero {
+  color: var(--route-accent);
+  text-shadow: none;
+}
+
+/* Botón CTA luminoso 'Abrir Pase QR' con contraste adaptativo WCAG 1.4.3 */
+.cta-route-accent {
+  background: linear-gradient(135deg, var(--route-accent) 0%, var(--route-accent-end) 100%);
+  color: var(--route-accent-ink);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 12px 28px -6px rgba(var(--route-accent-rgb), 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44);
+  transition:
+    background 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms ease;
+}
+
+.cta-route-accent:active {
+  transform: scale(0.985);
+}
+
+@supports (color: contrast-color(red)) {
+  .cta-route-accent {
+    color: contrast-color(var(--route-accent));
+  }
+}
+
+/* Línea de tiempo vertical punteada entre Origen y Destino */
+.exact-od-dot-origin {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background-color: #22c55e;
+  border: 2px solid #bbf7d0;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.85), 0 0 0 4px rgba(34, 197, 94, 0.22);
+}
+
+.exact-od-dot-dest {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background-color: #ef4444;
+  border: 2px solid #fecaca;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.85), 0 0 0 4px rgba(239, 68, 68, 0.22);
+}
+
+.exact-od-line {
+  width: 2px;
+  flex: 1;
+  min-height: 28px;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(34, 197, 94, 0.85) 0%,
+    rgba(249, 115, 22, 0.72) 55%,
+    rgba(239, 68, 68, 0.88) 100%
+  );
+  mask-image: repeating-linear-gradient(to bottom, #000 0 4px, transparent 4px 8px);
+  -webkit-mask-image: repeating-linear-gradient(to bottom, #000 0 4px, transparent 4px 8px);
 }
 
 /* Todos los cuadros de texto, inputs y selectores con cristal esmerilado translúcido real */
@@ -162,12 +451,12 @@ h3 {
   -webkit-backdrop-filter: blur(16px) saturate(195%);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
   border-radius: 13px;
   transition:
-    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :where(.glass-sheet, .civic-panel, .glass-nested, .civic-elevated)
@@ -180,7 +469,7 @@ h3 {
   border-color: var(--glass-border-active) !important;
   box-shadow:
     0 0 0 1px var(--glass-border-active),
-    0 0 20px rgba(20, 184, 154, 0.18),
+    0 0 20px rgba(var(--route-accent-rgb), 0.22),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.22) !important;
   outline: none;
 }
@@ -190,53 +479,13 @@ select option {
   color: var(--ink-primary);
 }
 
-/* Pestañas luminosas estilo Bento Glass */
-.glass-tablist {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.glass-tab {
-  position: relative;
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  padding: 0.5rem 0.65rem;
-  background: transparent;
-  border: 0;
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.glass-tab[aria-selected="true"] {
-  color: var(--accent-eden);
-}
-
-[data-theme='night'] .glass-tab[aria-selected="true"] {
-  color: #5eead4;
-}
-
-.glass-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0.4rem 0;
-  border-block-end: 2px solid currentColor;
-  filter: drop-shadow(0 0 8px rgba(45, 212, 191, 0.75));
-}
-
 .civic-transition {
   transition:
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .touch-target {
@@ -245,13 +494,13 @@ select option {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-eden);
+  outline: 2px solid var(--route-accent);
   outline-offset: 2px;
 }
 
 .civic-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
 }
 
 .civic-scroll::-webkit-scrollbar-track {
@@ -263,24 +512,9 @@ select option {
   border-radius: 9999px;
 }
 
-.maplibregl-ctrl-group {
-  background: var(--glass-bg) !important;
-  backdrop-filter: blur(20px) saturate(210%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(210%) !important;
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: var(--glass-shadow) !important;
-  border-radius: 16px !important;
-  overflow: hidden;
-}
-
-.maplibregl-ctrl-group button {
-  width: 40px !important;
-  height: 40px !important;
-  background-color: transparent !important;
-}
-
-[data-theme='night'] .maplibregl-ctrl-icon {
-  filter: invert(0.92) hue-rotate(180deg);
+/* Ocultar controles nativos redundantes cuando usamos la columna derecha exacta */
+.maplibregl-ctrl-bottom-right {
+  display: none !important;
 }
 
 .maplibregl-popup-content {
@@ -297,6 +531,44 @@ select option {
 
 .maplibregl-popup-tip {
   display: none !important;
+}
+
+/* Marcadores HTML limpios estilo mobile-citizen-ui-exact-target.jpg */
+.exact-unit-marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.exact-unit-tag {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: #f8fafc;
+  background: rgba(8, 16, 28, 0.88);
+  border: 1.5px solid var(--marker-accent, var(--route-accent));
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.exact-unit-orb {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: rgba(8, 16, 28, 0.86);
+  border: 2px solid var(--marker-accent, var(--route-accent));
+  box-shadow:
+    0 0 20px var(--marker-accent, var(--route-accent)),
+    inset 0 0 10px rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
 }
 
 @media (prefers-reduced-motion: reduce) {

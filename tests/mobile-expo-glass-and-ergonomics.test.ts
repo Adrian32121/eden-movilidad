@@ -6,8 +6,10 @@ import { CompactTelemetryBatchSchema } from '../packages/contracts/src/index.ts'
 import {
   auditActionTone,
   humanizeAuditAction,
+  humanizeLedgerTxType,
   humanizeUserRole,
-} from '../packages/ui-3d-fleet/src/humanLabels.ts';
+  resolveRouteAccentPalette,
+} from '../packages/ui-3d-fleet/src/index.ts';
 import { MOBILE_OPTICAL_GLASS } from '../apps/driver-mobile-expo/src/theme/glassTokens.ts';
 import {
   buildCompactMobileTelemetryBatch,
@@ -313,5 +315,40 @@ describe('V3 — App Nativa Android e iOS (Expo CNG) con Vidrio Óptico y Cola O
     expect(itineraries.length).toBeGreaterThan(0);
     expect(itineraries[0]!.totalMinutes).toBeGreaterThan(0);
     expect(itineraries[0]!.totalFareMxn).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('Fase 8B — Color Dinámico por Ruta, Web Push Service Worker y Humanizadores ERP/SOS', () => {
+  it('resuelve paleta cromática dinámica y contraste legible WCAG por color oficial de ruta', () => {
+    const def = resolveRouteAccentPalette(null);
+    expect(def.hex).toBe('#14B89A');
+
+    const red = resolveRouteAccentPalette('EF233C');
+    expect(red.hex).toBe('#EF233C');
+    expect(red.contrastInk).toBe('#FFFFFF');
+
+    const yellow = resolveRouteAccentPalette('#FACC15');
+    expect(yellow.contrastInk).toBe('#041016');
+  });
+
+  it('humaniza liquidaciones ERP y escalamiento automático SOS 60s sin enums crudos', () => {
+    const payoutLabel = humanizeLedgerTxType('CONCESSIONAIRE_SETTLEMENT_PAYOUT');
+    expect(payoutLabel).not.toContain('_');
+    expect(payoutLabel.toLowerCase()).toContain('liquidación');
+
+    const escLabel = humanizeAuditAction('SOS_AUTO_ESCALATED_60S');
+    expect(escLabel).not.toContain('_');
+    expect(escLabel).toContain('60 s');
+    expect(auditActionTone('SOS_AUTO_ESCALATED_60S')).toBe('critical');
+  });
+
+  it('incluye Service Worker real Web Push en apps/citizen-app/public/sw-push.js', () => {
+    const sw = readFileSync(
+      resolve(process.cwd(), 'apps/citizen-app/public/sw-push.js'),
+      'utf8',
+    );
+    expect(sw).toContain("addEventListener('push'");
+    expect(sw).toContain("addEventListener('notificationclick'");
+    expect(sw).toContain('showNotification');
   });
 });

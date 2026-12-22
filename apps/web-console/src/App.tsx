@@ -35,8 +35,10 @@ import {
   type AuthenticatedUser,
   type CommercialSubscriptionPlan,
   type ComplianceDocumentRecord,
+  type ConcessionaireSettlementRecord,
   type EdomexFleetVisualKind,
   type EdomexRegionCode,
+  type ErpSettlementPreview,
   FLEET_VISUAL_KIND_LABELS,
   type ImmutableAuditEvent,
   type Incident,
@@ -235,7 +237,7 @@ export function App() {
   const [activeModule, setActiveModule] = useState<ConsoleModuleId>('monitoring');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [fleetSearch, setFleetSearch] = useState('');
-  const [erpTab, setErpTab] = useState<'units' | 'docs' | 'workshop'>('units');
+  const [erpTab, setErpTab] = useState<'units' | 'docs' | 'workshop' | 'settlements'>('units');
   const [govTab, setGovTab] = useState<'zones' | 'query'>('zones');
   const [safetyTab, setSafetyTab] = useState<'sos' | 'trust' | 'advisories'>('sos');
   const [commTab, setCommTab] = useState<'cfdi' | 'payments' | 'audit' | 'gtfs'>('cfdi');
@@ -294,6 +296,17 @@ export function App() {
   const [mntDesc, setMntDesc] = useState('Servicio preventivo de frenos y calibración GNSS');
   const [mntOdometer, setMntOdometer] = useState(84500);
   const [mntCost, setMntCost] = useState(4800);
+  const [settlementPreview, setSettlementPreview] = useState<ErpSettlementPreview | null>(null);
+  const [settlements, setSettlements] = useState<ConcessionaireSettlementRecord[]>([]);
+  const [settlementClabe, setSettlementClabe] = useState('012180******9842');
+  const [settlementBusy, setSettlementBusy] = useState(false);
+  const [escalatedSosAlert, setEscalatedSosAlert] = useState<{
+    sosId: string;
+    folio: string;
+    vehicleId: string | null;
+    elapsedSecondsWithoutAck: number;
+    serverTime: string;
+  } | null>(null);
 
   // Gobierno e Inteligencia Urbana
   const [showHeatmap, setShowHeatmap] = useState(false);
@@ -501,6 +514,30 @@ export function App() {
           setSosAlerts([]);
         }
 
+        if (
+          sessionUser.role === 'StateAuthority' ||
+          sessionUser.role === 'ConcessionaireAdmin' ||
+          sessionUser.role === 'FleetSupervisor'
+        ) {
+          const [prevRes, listRes] = await Promise.all([
+            apiFetch<{ preview: ErpSettlementPreview }>(
+              '/api/v1/erp/settlements/preview',
+              undefined,
+              sessionToken,
+            ),
+            apiFetch<{ settlements: ConcessionaireSettlementRecord[] }>(
+              '/api/v1/erp/settlements',
+              undefined,
+              sessionToken,
+            ),
+          ]);
+          setSettlementPreview(prevRes.preview);
+          setSettlements(listRes.settlements);
+        } else {
+          setSettlementPreview(null);
+          setSettlements([]);
+        }
+
         if (sessionUser.role === 'StateAuthority' || sessionUser.role === 'ConcessionaireAdmin') {
           const [licRes, recRes] = await Promise.all([
             apiFetch<{ licenses: OrganizationLicenseState[] }>(
@@ -640,6 +677,17 @@ export function App() {
             if (prev.some((r) => r.id === msg.route.id)) return prev;
             return [...prev, msg.route];
           });
+        } else if (msg.type === 'SOS_ALERT_ESCALATED') {
+          setEscalatedSosAlert({
+            sosId: msg.sosId,
+            folio: msg.folio,
+            vehicleId: msg.vehicleId,
+            elapsedSecondsWithoutAck: msg.elapsedSecondsWithoutAck,
+            serverTime: msg.serverTime,
+          });
+          apiFetch<{ alerts: SosEmergencyRecord[] }>('/api/v1/sos/alerts')
+            .then((d) => setSosAlerts(d.alerts))
+            .catch(() => {});
         }
       } catch {
         // Ignorar trama malformada
@@ -1417,7 +1465,46 @@ export function App() {
           </nav>
 
           {/* TARJETA BENTO DE CRISTAL TRANSLÚCIDO (COMPACTA, CON PESTAÑAS Y -60% TEXTO) */}
-          {drawerOpen && (
+          {escalatedSosAlert && (
+          <div
+            role="alert"
+            className="eden-panel pointer-events-auto fixed top-16 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl px-4 py-2.5 text-xs"
+            style={{
+              borderColor: 'var(--status-critical)',
+              backgroundColor: 'rgba(127, 29, 29, 0.52)',
+            }}
+          >
+            <ShieldWarning size={18} weight="fill" style={{ color: '#fca5a5' }} />
+            <div>
+              <strong>Escalamiento automático SOS (60 s)</strong> ·{' '}
+              <span className="font-mono-num">{escalatedSosAlert.folio}</span> ·{' '}
+              {escalatedSosAlert.elapsedSecondsWithoutAck}s sin acuse humano
+            </div>
+            <button
+              type="button"
+              className="rounded-lg border-0 px-3 py-1 text-[11px] font-bold text-white"
+              style={{ backgroundColor: '#dc2626', cursor: 'pointer' }}
+              onClick={() => {
+                setActiveModule('safety');
+                setSafetyTab('sos');
+                setDrawerOpen(true);
+                setEscalatedSosAlert(null);
+              }}
+            >
+              Atender en C5
+            </button>
+            <button
+              type="button"
+              aria-label="Ocultar alerta escalada"
+              className="cursor-pointer border-0 bg-transparent p-1 text-white"
+              onClick={() => setEscalatedSosAlert(null)}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {drawerOpen && (
             <aside className="eden-panel pointer-events-auto z-20 flex max-h-full w-[calc(100vw-5.5rem)] max-w-[390px] shrink-0 flex-col overflow-y-auto rounded-[24px] p-3.5">
               {/* MÓDULO 1: MONITOREO EN VIVO */}
               {activeModule === 'monitoring' && (
@@ -1915,6 +2002,17 @@ export function App() {
                         Taller ({maintenanceOrders.length})
                       </button>
                     )}
+                    {user?.role !== 'MunicipalAuthority' && (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={erpTab === 'settlements'}
+                        onClick={() => setErpTab('settlements')}
+                        className="glass-tab"
+                      >
+                        Liquidaciones
+                      </button>
+                    )}
                   </div>
 
                   {erpTab === 'units' && (
@@ -2071,16 +2169,163 @@ export function App() {
                         </button>
                       </div>
 
-                      <div className="flex max-h-[34vh] flex-col gap-1.5 overflow-y-auto">
-                        {maintenanceOrders.map((o) => (
-                          <div key={o.id} className="eden-card flex items-center justify-between p-2 text-xs">
-                            <div className="min-w-0">
-                              <strong>{o.economicNumber}</strong> · {humanizeMaintenanceType(o.maintenanceType)}
+                        <div className="flex max-h-[34vh] flex-col gap-1.5 overflow-y-auto">
+                          {maintenanceOrders.map((o) => (
+                            <div key={o.id} className="eden-card flex items-center justify-between p-2 text-xs">
+                              <div className="min-w-0">
+                                <strong>{o.economicNumber}</strong> · {humanizeMaintenanceType(o.maintenanceType)}
+                              </div>
+                              <span className="font-mono-num font-bold">${o.costMxn}</span>
                             </div>
-                            <span className="font-mono-num font-bold">${o.costMxn}</span>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
+                    )}
+
+                  {erpTab === 'settlements' && user?.role !== 'MunicipalAuthority' && (
+                    <div className="flex max-h-[54vh] flex-col gap-2 overflow-y-auto">
+                      {settlementPreview && (
+                        <div className="eden-card flex flex-col gap-2 p-2.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold">Corte diario · {settlementPreview.periodDate}</span>
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                              style={{
+                                backgroundColor: 'var(--accent-eden-tint)',
+                                color: 'var(--accent-eden-ink)',
+                              }}
+                            >
+                              <span className="status-dot status-dot-ok" />
+                              {settlementPreview.doubleEntryBalanced ? 'Partida doble cuadrada' : 'Por conciliar'}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                            <div className="rounded-lg bg-white/5 p-2">
+                              <div style={{ color: 'var(--ink-secondary)' }}>Bruto QR/NFC</div>
+                              <div className="font-mono-num text-sm font-bold">
+                                ${(settlementPreview.grossFaresMinorMxn / 100).toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-white/5 p-2">
+                              <div style={{ color: 'var(--ink-secondary)' }}>Reembolsos</div>
+                              <div className="font-mono-num text-sm font-bold">
+                                -${(settlementPreview.refundsMinorMxn / 100).toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-white/5 p-2">
+                              <div style={{ color: 'var(--ink-secondary)' }}>Comisión PSP 1.85%</div>
+                              <div className="font-mono-num font-semibold">
+                                -${(settlementPreview.pspClearingFeeMinorMxn / 100).toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-white/5 p-2">
+                              <div style={{ color: 'var(--ink-secondary)' }}>Reserva 0.65%</div>
+                              <div className="font-mono-num font-semibold">
+                                -${(settlementPreview.platformTechReserveMinorMxn / 100).toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div
+                            className="flex items-center justify-between rounded-xl px-3 py-2"
+                            style={{ backgroundColor: 'var(--accent-eden-tint)' }}
+                          >
+                            <span className="font-bold">Neto SPEI</span>
+                            <span className="font-display-hero text-[22px]" style={{ color: 'var(--accent-eden-ink)' }}>
+                              ${(settlementPreview.netPayableMinorMxn / 100).toFixed(2)} MXN
+                            </span>
+                          </div>
+
+                          {(user?.role === 'ConcessionaireAdmin' || user?.role === 'StateAuthority') && (
+                            <div className="flex gap-1.5">
+                              <input
+                                aria-label="CLABE destino enmascarada"
+                                className="eden-input flex-1 font-mono-num text-xs"
+                                placeholder="012180******9842"
+                                value={settlementClabe}
+                                onChange={(e) => setSettlementClabe(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                disabled={settlementBusy || settlementPreview.eligibleTransactionsCount === 0}
+                                className="eden-btn-primary px-3 text-xs"
+                                onClick={async () => {
+                                  if (!token || !user) return;
+                                  setSettlementBusy(true);
+                                  setErrorBanner(null);
+                                  try {
+                                    const res = await apiFetch<{ settlement: ConcessionaireSettlementRecord }>(
+                                      '/api/v1/erp/settlements/cutoff',
+                                      {
+                                        method: 'POST',
+                                        body: JSON.stringify({
+                                          idempotencyKey: `ui-cutoff-${Date.now()}`,
+                                          destinationClabeMasked: settlementClabe.trim() || '012180******9842',
+                                        }),
+                                      },
+                                    );
+                                    setStatusNotice(
+                                      `Corte ${res.settlement.folio} ejecutado (${res.settlement.speiTrackingKey}).`,
+                                    );
+                                    const [prevRes, listRes] = await Promise.all([
+                                      apiFetch<{ preview: ErpSettlementPreview }>('/api/v1/erp/settlements/preview'),
+                                      apiFetch<{ settlements: ConcessionaireSettlementRecord[] }>('/api/v1/erp/settlements'),
+                                    ]);
+                                    setSettlementPreview(prevRes.preview);
+                                    setSettlements(listRes.settlements);
+                                  } catch (err) {
+                                    setErrorBanner(err instanceof Error ? err.message : 'Sin pasajes elegibles para corte');
+                                  } finally {
+                                    setSettlementBusy(false);
+                                  }
+                                }}
+                              >
+                                {settlementBusy ? 'Cerrando...' : 'Cerrar corte'}
+                              </button>
+                            </div>
+                          )}
+
+                          {(settlementPreview.routeBreakdown ?? []).length > 0 && (
+                            <div className="flex flex-col gap-1 border-t border-white/10 pt-1.5">
+                              {(settlementPreview.routeBreakdown ?? []).map((rb) => (
+                                <div key={rb.routeCode} className="flex items-center justify-between text-[11px]">
+                                  <span className="font-mono-num font-bold">{rb.routeCode}</span>
+                                  <span>{rb.qrTripsCount} QR · {rb.nfcTripsCount} NFC</span>
+                                  <span className="font-mono-num">${(rb.grossMinorMxn / 100).toFixed(2)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {settlements.map((st) => (
+                        <div key={st.id} className="eden-card flex items-center justify-between gap-2 p-2.5 text-xs">
+                          <div className="min-w-0">
+                            <div className="font-mono-num font-bold">{st.folio}</div>
+                            <div className="truncate text-[10.5px]" style={{ color: 'var(--ink-secondary)' }}>
+                              {humanizeLedgerTxType('CONCESSIONAIRE_SETTLEMENT_PAYOUT')} · ${(st.netPayableMinorMxn / 100).toFixed(2)} MXN
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="eden-btn-secondary flex items-center gap-1 px-2 py-1 text-[10.5px]"
+                            onClick={() => {
+                              const blob = new Blob([JSON.stringify(st, null, 2)], { type: 'application/json' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `${st.folio}.json`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                          >
+                            <DownloadSimple size={12} />
+                            Acta
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

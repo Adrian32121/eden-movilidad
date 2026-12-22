@@ -15,6 +15,8 @@ export function humanizeLedgerTxType(txType: string): string {
       return 'Reembolso aplicado a billetera';
     case 'SAAS_SUBSCRIPTION_INVOICE':
       return 'Suscripción comercial de flota';
+    case 'CONCESSIONAIRE_SETTLEMENT_PAYOUT':
+      return 'Liquidación diaria a concesionaria SPEI';
     default:
       return 'Movimiento verificado';
   }
@@ -337,6 +339,14 @@ export function humanizeAuditAction(actionCode: string): string {
     case 'SOS_UPDATED':
     case 'SOS_STATUS_UPDATED':
       return 'Estado SOS actualizado';
+    case 'SOS_AUTO_ESCALATED_60S':
+      return 'Escalamiento automático SOS (60 s)';
+    case 'ERP_SETTLEMENT_CUTOFF_EXECUTED':
+      return 'Corte de liquidación ERP ejecutado';
+    case 'WEB_PUSH_SUBSCRIBED':
+      return 'Suscripción de alerta de arribo';
+    case 'CITIZEN_OTP_VERIFIED':
+      return 'Teléfono ciudadano verificado';
     case 'AVL_DIN1_PANIC_SOS':
     case 'AVL_SOS_TRIGGERED':
       return 'Pánico físico AVL recibido';
@@ -384,11 +394,18 @@ export function humanizeAuditAction(actionCode: string): string {
 }
 
 export function auditActionTone(actionCode: string): 'ok' | 'info' | 'warn' | 'critical' {
-  if (actionCode.includes('SOS') || actionCode.includes('PANIC')) return 'critical';
+  if (actionCode.includes('SOS') || actionCode.includes('PANIC') || actionCode.includes('ESCALATED')) {
+    return 'critical';
+  }
   if (actionCode.includes('REFUND') || actionCode.includes('INCIDENT') || actionCode.includes('END')) {
     return 'warn';
   }
-  if (actionCode.includes('CFDI') || actionCode.includes('SHIFT_START') || actionCode.includes('VERIFIED')) {
+  if (
+    actionCode.includes('CFDI') ||
+    actionCode.includes('SETTLEMENT') ||
+    actionCode.includes('SHIFT_START') ||
+    actionCode.includes('VERIFIED')
+  ) {
     return 'ok';
   }
   return 'info';
