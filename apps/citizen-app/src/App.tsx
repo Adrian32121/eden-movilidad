@@ -10,6 +10,7 @@ import {
   Heart,
   Leaf,
   MapPin,
+  Minus,
   Moon,
   Plus,
   QrCode,
@@ -1069,9 +1070,10 @@ export function App() {
     selectedItinerary && selectedItinerary.transferCount > 0
       ? `${selectedItinerary.transferCount} transbordo · ${activeRouteCode}`
       : `Viaje directo • ${activeRouteCode}`;
-  const displayedInstruction =
+  const displayedInstruction = (
     primaryTransitLeg?.instruction ??
-    `Aborda ${activeRouteCode} (${origin.label} → ${destination.label}) · ${Math.max(1, displayedMinutes - 2)} min`;
+    `Aborda ${activeRouteCode} (${origin.label} → ${destination.label}) · ${Math.max(1, displayedMinutes - 2)} min`
+  ).replaceAll('->', '→');
 
   return (
     <div
@@ -1445,6 +1447,16 @@ export function App() {
 
           {layersPopoverOpen && (
             <div className="glass-sheet absolute top-0 right-13 z-40 flex w-44 flex-col gap-1.5 rounded-2xl p-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => mapActionsRef.current?.zoomOut()}
+                className="glass-nested flex min-h-[36px] cursor-pointer items-center justify-between px-2.5 font-bold"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Minus size={14} /> Alejar mapa
+                </span>
+                <span>−</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPitch3d((p) => !p)}

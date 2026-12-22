@@ -76,7 +76,14 @@ declare module 'react-native' {
     children?: ReactNode;
   }
 
+  export interface KeyboardAvoidingViewProps extends ViewProps {
+    behavior?: 'height' | 'position' | 'padding';
+    keyboardVerticalOffset?: number;
+    enabled?: boolean;
+  }
+
   export const View: ComponentType<ViewProps>;
+  export const KeyboardAvoidingView: ComponentType<KeyboardAvoidingViewProps>;
   export const Text: ComponentType<TextProps>;
   export const TextInput: ComponentType<TextInputProps>;
   export const Pressable: ComponentType<PressableProps>;

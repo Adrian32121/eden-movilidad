@@ -11,7 +11,7 @@ export const MOBILE_OPTICAL_GLASS = {
   canvasBg: '#08101C',
   mapSurfaceBg: '#101B2B',
   mapParkBg: '#0E242D',
-  cardOverlayBg: 'rgba(18, 28, 43, 0.50)',
+  cardOverlayBg: 'rgba(14, 24, 39, 0.36)',
   nestedOverlayBg: 'rgba(255, 255, 255, 0.055)',
   inputOverlayBg: 'rgba(255, 255, 255, 0.075)',
   inputFocusOverlayBg: 'rgba(20, 184, 154, 0.16)',

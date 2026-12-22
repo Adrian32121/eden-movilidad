@@ -1,3 +1,4 @@
+import { BlurView } from 'expo-blur';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, {
@@ -181,12 +182,39 @@ export function EdomexLuminousMapCanvas({
 
     const activeProjected = backgroundRoutes.find((r) => r.isActive) ?? backgroundRoutes[0]!;
 
-    const stopsXY = activeRoute.stops.slice(0, 6).map((st) => {
+    const stopsRaw = activeRoute.stops.slice(0, 6).map((st, idx, arr) => {
       const [x, y] = toXY(st.latitude, st.longitude);
-      return { ...st, x, y };
+      return {
+        ...st,
+        x,
+        y,
+        isOrigin: idx === 0,
+        isDest: idx === arr.length - 1,
+      };
     });
 
-    return { gridLines, backgroundRoutes, activeProjected, stopsXY };
+    // Evitar colisiones verticales de etiquetas manteniendo al menos 24px de separación
+    const placedLabelYs: number[] = [];
+    const stopsXY = stopsRaw.map((st) => {
+      const alwaysShow = st.isOrigin || st.isDest;
+      const collides = !alwaysShow && placedLabelYs.some((py) => Math.abs(py - st.y) < 24);
+      if (!collides) placedLabelYs.push(st.y);
+      return {
+        ...st,
+        showLabel: !collides,
+        alignLeft: st.x > 250,
+      };
+    });
+
+    const clampedUnitX = Math.max(34, Math.min(342, activeProjected.ux));
+    const clampedUnitY = Math.max(220, Math.min(560, activeProjected.uy));
+
+    return {
+      gridLines,
+      backgroundRoutes,
+      activeProjected: { ...activeProjected, ux: clampedUnitX, uy: clampedUnitY },
+      stopsXY,
+    };
   }, [activeRoute, direction, showAllNetwork, phase, zoom, pan, activeItinerary]);
 
   return (
@@ -276,19 +304,34 @@ export function EdomexLuminousMapCanvas({
             strokeLinejoin="round"
           />
 
-          {/* Paradas circulares blancas con centro oscuro y etiqueta limpia al lado */}
+          {/* Paradas circulares blancas con halo origen/destino y etiquetas sin empalmes */}
           {scene.stopsXY.map((st) => (
             <G key={st.stopId}>
-              <Circle cx={st.x} cy={st.y} r="5.5" fill="#08101C" stroke="#FFFFFF" strokeWidth="2.4" />
-              <SvgText
-                x={Math.min(268, st.x + 10)}
-                y={st.y + 3.5}
-                fill="#F8FAFC"
-                fontSize="10.2"
-                fontWeight="700"
-              >
-                {st.name.length > 26 ? `${st.name.slice(0, 25)}…` : st.name}
-              </SvgText>
+              {st.isOrigin ? (
+                <Circle cx={st.x} cy={st.y} r="10.5" fill="rgba(34, 197, 94, 0.28)" />
+              ) : st.isDest ? (
+                <Circle cx={st.x} cy={st.y} r="10.5" fill="rgba(239, 68, 68, 0.28)" />
+              ) : null}
+              <Circle
+                cx={st.x}
+                cy={st.y}
+                r={st.isOrigin || st.isDest ? '6.2' : '5.5'}
+                fill={st.isOrigin ? '#22C55E' : st.isDest ? '#EF4444' : '#08101C'}
+                stroke="#FFFFFF"
+                strokeWidth="2.4"
+              />
+              {st.showLabel ? (
+                <SvgText
+                  x={st.alignLeft ? st.x - 10 : Math.min(268, st.x + 10)}
+                  y={st.y + 3.5}
+                  textAnchor={st.alignLeft ? 'end' : 'start'}
+                  fill="#F8FAFC"
+                  fontSize="10.2"
+                  fontWeight="700"
+                >
+                  {st.name.length > 24 ? `${st.name.slice(0, 23)}…` : st.name}
+                </SvgText>
+              ) : null}
             </G>
           ))}
 
@@ -326,10 +369,10 @@ export function EdomexLuminousMapCanvas({
               rx="0.8"
               fill="#08101C"
             />
-            {/* Etiqueta superior tipo píldora [MXB-101] */}
+            {/* Etiqueta superior tipo píldora [MXB-101] (siempre dentro del viewport) */}
             <Rect
-              x={scene.activeProjected.ux - 26}
-              y={scene.activeProjected.uy - 34}
+              x={Math.max(8, Math.min(340, scene.activeProjected.ux - 26))}
+              y={Math.max(180, scene.activeProjected.uy - 34)}
               width="52"
               height="16"
               rx="8"
@@ -338,8 +381,9 @@ export function EdomexLuminousMapCanvas({
               strokeWidth="1.5"
             />
             <SvgText
-              x={scene.activeProjected.ux - 20}
-              y={scene.activeProjected.uy - 23}
+              x={Math.max(34, Math.min(366, scene.activeProjected.ux))}
+              y={Math.max(191, scene.activeProjected.uy - 23)}
+              textAnchor="middle"
               fill="#F8FAFC"
               fontSize="8.8"
               fontWeight="800"
@@ -359,21 +403,35 @@ export function EdomexLuminousMapCanvas({
           style={[
             styles.ctrlBtn,
             {
-              backgroundColor: showAllNetwork ? accent.tintStrong : 'rgba(18, 28, 43, 0.62)',
+              backgroundColor: showAllNetwork ? accent.tintStrong : 'rgba(14, 24, 39, 0.38)',
               borderColor: showAllNetwork ? accent.border : 'rgba(255, 255, 255, 0.22)',
             },
           ]}
         >
+          <BlurView
+            intensity={52}
+            tint="dark"
+            experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
+            style={StyleSheet.absoluteFill}
+          />
           <Text style={[styles.ctrlBadgeText, { color: accent.lighterHex }]}>22</Text>
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Acercar mapa"
-          onPress={() => setZoom((z) => (z >= 2.2 ? 1 : Number((z * 1.4).toFixed(2))))}
+          onPress={() =>
+            setZoom((z) => (z < 1.3 ? 1.35 : z < 1.8 ? 1.85 : 1))
+          }
           style={styles.ctrlBtn}
         >
-          <Text style={styles.ctrlText}>+</Text>
+          <BlurView
+            intensity={52}
+            tint="dark"
+            experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
+            style={StyleSheet.absoluteFill}
+          />
+          <Text style={styles.ctrlText}>{zoom > 1.7 ? '−' : '+'}</Text>
         </Pressable>
 
         <Pressable
@@ -385,6 +443,12 @@ export function EdomexLuminousMapCanvas({
           }}
           style={styles.ctrlBtn}
         >
+          <BlurView
+            intensity={52}
+            tint="dark"
+            experimentalBlurMethod={MOBILE_OPTICAL_GLASS.androidBlurMethod}
+            style={StyleSheet.absoluteFill}
+          />
           <Svg width={20} height={20} viewBox="0 0 24 24">
             <Path
               d="M12 3 3 8l9 5 9-5-9-5Z"
@@ -423,11 +487,12 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: 'rgba(18, 28, 43, 0.62)',
+    backgroundColor: 'rgba(14, 24, 39, 0.38)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   ctrlText: {
     color: '#F8FAFC',
