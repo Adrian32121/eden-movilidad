@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import type React from 'react';
 import maplibregl from 'maplibre-gl';
 import {
   FLEET_VISUAL_KIND_LABELS,
@@ -38,11 +39,18 @@ const OSM_FALLBACK_STYLE: maplibregl.StyleSpecification = {
   layers: [{ id: 'osm-tiles', type: 'raster', source: 'osm' }],
 };
 
+export interface CitizenMapActions {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitAllNetwork: () => void;
+}
+
 export interface CitizenMapProps {
   theme: CivicThemeMode;
   lowDataMode: boolean;
   routes: TransitRoute[];
   selectedRouteId: string | null;
+  routeAccentHex?: string;
   directionId: 0 | 1;
   selectedStopId: string | null;
   selectedVehicleId?: string | null;
@@ -53,6 +61,7 @@ export interface CitizenMapProps {
   originPoint: GeoPointSelection | null;
   destinationPoint: GeoPointSelection | null;
   mapClickMode: MapClickMode;
+  mapActionsRef?: React.MutableRefObject<CitizenMapActions | null>;
   onSelectRoute: (routeId: string) => void;
   onSelectStop: (stopId: string, routeId: string) => void;
   onSelectVehicle?: (vehicleId: string) => void;
@@ -99,6 +108,7 @@ export function CitizenMap(props: CitizenMapProps) {
       'cit-itinerary-transit-src',
       'cit-itinerary-walk-src',
       'cit-pins-src',
+      'cit-live-unit-src',
     ]) {
       if (!map.getSource(srcId)) {
         map.addSource(srcId, {
@@ -165,6 +175,21 @@ export function CitizenMap(props: CitizenMapProps) {
       map.setPaintProperty('cit-itin-casing', 'line-color', casingColor);
     }
 
+    if (!map.getLayer('cit-itin-glow')) {
+      map.addLayer({
+        id: 'cit-itin-glow',
+        type: 'line',
+        source: 'cit-itinerary-transit-src',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': 18,
+          'line-blur': 8,
+          'line-opacity': 0.42,
+        },
+      });
+    }
+
     if (!map.getLayer('cit-itin-core')) {
       map.addLayer({
         id: 'cit-itin-core',
@@ -173,7 +198,7 @@ export function CitizenMap(props: CitizenMapProps) {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': 6.8,
+          'line-width': 5.8,
         },
       });
     }
@@ -193,7 +218,7 @@ export function CitizenMap(props: CitizenMapProps) {
       });
     }
 
-    // 4. Estaciones, CETRAM y pilonas de Mexicable
+    // 4. Estaciones, CETRAM y pilonas de Mexicable (círculo blanco + centro oscuro + etiqueta limpia)
     if (!map.getLayer('cit-stops-hub')) {
       map.addLayer({
         id: 'cit-stops-hub',
@@ -215,10 +240,32 @@ export function CitizenMap(props: CitizenMapProps) {
         type: 'circle',
         source: 'cit-stops-src',
         paint: {
-          'circle-radius': ['case', ['boolean', ['get', 'selected'], false], 7.4, 4.6],
-          'circle-color': '#ffffff',
-          'circle-stroke-color': ['get', 'color'],
-          'circle-stroke-width': ['case', ['boolean', ['get', 'selected'], false], 3.4, 2.2],
+          'circle-radius': ['case', ['boolean', ['get', 'selected'], false], 7.4, 5.4],
+          'circle-color': isNight ? '#08101c' : '#ffffff',
+          'circle-stroke-color': isNight ? '#f8fafc' : ['get', 'color'],
+          'circle-stroke-width': ['case', ['boolean', ['get', 'selected'], false], 3.4, 2.5],
+        },
+      });
+    }
+
+    if (!map.getLayer('cit-stops-label')) {
+      map.addLayer({
+        id: 'cit-stops-label',
+        type: 'symbol',
+        source: 'cit-stops-src',
+        minzoom: 9.8,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 11,
+          'text-anchor': 'left',
+          'text-offset': [0.85, 0],
+          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-max-width': 12,
+        },
+        paint: {
+          'text-color': isNight ? '#f8fafc' : '#0f172a',
+          'text-halo-color': isNight ? '#08101c' : '#ffffff',
+          'text-halo-width': 1.8,
         },
       });
     }
@@ -234,6 +281,56 @@ export function CitizenMap(props: CitizenMapProps) {
           'circle-color': ['get', 'color'],
           'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 2.8,
+        },
+      });
+    }
+
+    // 5.B Marcador luminoso de la unidad activa + píldora superior ([MXB-101]) igual a la referencia 1:1
+    if (!map.getLayer('cit-live-unit-glow')) {
+      map.addLayer({
+        id: 'cit-live-unit-glow',
+        type: 'circle',
+        source: 'cit-live-unit-src',
+        paint: {
+          'circle-radius': 22,
+          'circle-color': ['get', 'color'],
+          'circle-opacity': 0.24,
+          'circle-blur': 0.65,
+        },
+      });
+    }
+
+    if (!map.getLayer('cit-live-unit-orb')) {
+      map.addLayer({
+        id: 'cit-live-unit-orb',
+        type: 'circle',
+        source: 'cit-live-unit-src',
+        paint: {
+          'circle-radius': 11,
+          'circle-color': isNight ? '#08101c' : '#ffffff',
+          'circle-stroke-color': ['get', 'color'],
+          'circle-stroke-width': 2.6,
+        },
+      });
+    }
+
+    if (!map.getLayer('cit-live-unit-tag')) {
+      map.addLayer({
+        id: 'cit-live-unit-tag',
+        type: 'symbol',
+        source: 'cit-live-unit-src',
+        layout: {
+          'text-field': ['get', 'economicNumber'],
+          'text-size': 11,
+          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-offset': [0, -1.75],
+          'text-anchor': 'bottom',
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': '#f8fafc',
+          'text-halo-color': ['get', 'color'],
+          'text-halo-width': 2.2,
         },
       });
     }
@@ -260,10 +357,6 @@ export function CitizenMap(props: CitizenMapProps) {
       maxPitch: 65,
       attributionControl: false,
     });
-    map.addControl(
-      new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
-      'bottom-right',
-    );
 
     map.on('load', () => ensureLayers(map, props.theme));
 
@@ -334,8 +427,22 @@ export function CitizenMap(props: CitizenMapProps) {
       }
     });
 
-    // Exponer instancia para verificación diagnóstica local sin marcas en UI
+    // Exponer instancia y acciones táctiles para controles derechos ([22], [+], [Capas])
     (window as unknown as { __edenCitizenMap?: maplibregl.Map }).__edenCitizenMap = map;
+    if (props.mapActionsRef) {
+      props.mapActionsRef.current = {
+        zoomIn: () => map.zoomIn({ duration: 240 }),
+        zoomOut: () => map.zoomOut({ duration: 240 }),
+        fitAllNetwork: () => {
+          map.easeTo({
+            center: [-99.26, 19.44],
+            zoom: 9.8,
+            pitch: props.pitch3d ? 46 : 0,
+            duration: 600,
+          });
+        },
+      };
+    }
     mapRef.current = map;
 
     return () => {
@@ -376,8 +483,49 @@ export function CitizenMap(props: CitizenMapProps) {
       followedVehicleId: props.followedVehicleId ?? null,
       routesById,
     });
-    mapRef.current?.triggerRepaint();
-  }, [props.liveVehicles, props.selectedVehicleId, props.followedVehicleId, routesById]);
+    const map = mapRef.current;
+    if (map && readyRef.current) {
+      const unitSrc = map.getSource('cit-live-unit-src') as maplibregl.GeoJSONSource | undefined;
+      if (unitSrc) {
+        const activeUnit =
+          (props.selectedVehicleId
+            ? props.liveVehicles.find((v) => v.vehicleId === props.selectedVehicleId)
+            : undefined) ??
+          (props.selectedRouteId
+            ? props.liveVehicles.find((v) => v.routeId === props.selectedRouteId)
+            : props.liveVehicles[0]);
+        if (activeUnit) {
+          const accentColor = props.routeAccentHex ?? `#${activeUnit.routeColorHex}`;
+          unitSrc.setData({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  economicNumber: activeUnit.economicNumber,
+                  color: accentColor,
+                },
+                geometry: {
+                  type: 'Point',
+                  coordinates: [activeUnit.longitude, activeUnit.latitude],
+                },
+              },
+            ],
+          });
+        } else {
+          unitSrc.setData({ type: 'FeatureCollection', features: [] });
+        }
+      }
+      map.triggerRepaint();
+    }
+  }, [
+    props.liveVehicles,
+    props.selectedVehicleId,
+    props.followedVehicleId,
+    props.selectedRouteId,
+    props.routeAccentHex,
+    routesById,
+  ]);
 
   // Pintar polilíneas estáticas de rutas OSRM, Mexicable aéreo, estaciones e itinerario O-D
   useEffect(() => {
@@ -424,6 +572,7 @@ export function CitizenMap(props: CitizenMapProps) {
       const stopFeatures = props.routes.flatMap((r) => {
         const isSelRoute = r.id === props.selectedRouteId;
         if (hasSelectedRoute && !isSelRoute && !hasItinerary) return [];
+      if (hasItinerary && props.selectedRouteId && !isSelRoute) return [];
         const variant =
           r.variants.find((v) => v.directionId === props.directionId) ?? r.variants[0]!;
         return variant.stops.map((s) => ({
@@ -472,7 +621,7 @@ export function CitizenMap(props: CitizenMapProps) {
           ? [
               {
                 type: 'Feature' as const,
-                properties: { label: 'Origen', color: '#0B6E5F' },
+                properties: { label: 'Origen', color: '#22C55E' },
                 geometry: {
                   type: 'Point' as const,
                   coordinates: [props.originPoint.longitude, props.originPoint.latitude],
@@ -484,7 +633,7 @@ export function CitizenMap(props: CitizenMapProps) {
           ? [
               {
                 type: 'Feature' as const,
-                properties: { label: 'Destino', color: '#DC2626' },
+                properties: { label: 'Destino', color: '#EF4444' },
                 geometry: {
                   type: 'Point' as const,
                   coordinates: [props.destinationPoint.longitude, props.destinationPoint.latitude],
@@ -548,12 +697,16 @@ export function CitizenMap(props: CitizenMapProps) {
       if (lat > maxLat) maxLat = lat;
     }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobile = window.innerWidth < 768;
+    const padding = isMobile
+      ? { top: 270, bottom: 375, left: 44, right: 64 }
+      : { top: 100, bottom: 100, left: 440, right: 80 };
     map.fitBounds(
       [
         [minLon, minLat],
         [maxLon, maxLat],
       ],
-      { padding: { top: 110, bottom: 260, left: 60, right: 60 }, duration: reduced ? 0 : 760 },
+      { padding, duration: reduced ? 0 : 760 },
     );
   }, [props.selectedItinerary?.id, props.selectedRouteId, props.directionId]);
 
