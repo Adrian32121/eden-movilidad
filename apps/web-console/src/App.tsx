@@ -13,6 +13,7 @@ import {
   DownloadSimple,
   EyeSlash,
   Flame,
+  GearSix,
   LockKey,
   MapPin,
   MapTrifold,
@@ -25,6 +26,7 @@ import {
   ShieldCheck,
   ShieldWarning,
   SignIn,
+  SpeakerHigh,
   Sun,
   Table,
   UserSwitch,
@@ -307,6 +309,95 @@ export function App() {
     elapsedSecondsWithoutAck: number;
     serverTime: string;
   } | null>(null);
+  const [healthReadyOpen, setHealthReadyOpen] = useState(false);
+  const [healthReady, setHealthReady] = useState<{
+    status: string;
+    checks?: {
+      database?: { healthy: boolean; routesCount?: number };
+      redisPubSub?: { healthy: boolean };
+      cryptoEd25519AndVapid?: { healthy: boolean };
+      sosWatchdog60s?: { healthy: boolean; active?: boolean };
+    };
+  } | null>(null);
+  const [consoleSettingsOpen, setConsoleSettingsOpen] = useState(false);
+  const [consolePrefs, setConsolePrefs] = useState<{
+    themePreference: 'dark' | 'light' | 'auto';
+    fontScale: 'normal' | 'large' | 'xl';
+    voiceCriticalAlerts: boolean;
+    highContrast: boolean;
+    lowDataMode: boolean;
+  }>(() => {
+    try {
+      const raw = localStorage.getItem('eden_console_quick_settings');
+      if (raw) {
+        return {
+          themePreference: 'dark',
+          fontScale: 'normal',
+          voiceCriticalAlerts: true,
+          highContrast: false,
+          lowDataMode: false,
+          ...(JSON.parse(raw) as Record<string, unknown>),
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      themePreference: 'dark',
+      fontScale: 'normal',
+      voiceCriticalAlerts: true,
+      highContrast: false,
+      lowDataMode: false,
+    };
+  });
+
+  useEffect(() => {
+    let active = true;
+    const pollReady = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/health/ready`);
+        if (res.ok && active) {
+          const data = (await res.json()) as {
+            status: string;
+            checks?: {
+              database?: { healthy: boolean; routesCount?: number };
+              redisPubSub?: { healthy: boolean };
+              cryptoEd25519AndVapid?: { healthy: boolean };
+              sosWatchdog60s?: { healthy: boolean; active?: boolean };
+            };
+          };
+          setHealthReady(data);
+        }
+      } catch {
+        if (active) setHealthReady({ status: 'degraded' });
+      }
+    };
+    void pollReady();
+    const timer = setInterval(() => void pollReady(), 30_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font-scale', consolePrefs.fontScale);
+    document.documentElement.setAttribute(
+      'data-high-contrast',
+      consolePrefs.highContrast ? 'true' : 'false',
+    );
+    try {
+      localStorage.setItem('eden_console_quick_settings', JSON.stringify(consolePrefs));
+    } catch {
+      // ignore storage errors
+    }
+    if (consolePrefs.themePreference === 'light') setTheme('light');
+    else if (consolePrefs.themePreference === 'dark') setTheme('dark');
+    else {
+      const hr = new Date().getHours();
+      setTheme(hr >= 7 && hr < 19 ? 'light' : 'dark');
+    }
+  }, [consolePrefs]);
 
   // Gobierno e Inteligencia Urbana
   const [showHeatmap, setShowHeatmap] = useState(false);
@@ -1150,7 +1241,7 @@ export function App() {
       {/* CAPA FLOTANTE DE VIDRIO ÓPTICO TRANSLÚCIDO (BARRA ÚNICA + RIEL ICONOGRÁFICO + BENTO GLASS) */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col gap-2.5 p-3">
         {/* BARRA SUPERIOR ÚNICA ULTRA-LIMPIA (CERO ENCABEZADOS DUPLICADOS) */}
-        <header className="pointer-events-none z-30 flex shrink-0 flex-col gap-2">
+        <header className="pointer-events-none z-50 flex shrink-0 flex-col gap-2">
           <div className="eden-panel pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-[20px] px-3.5 py-2">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2">
@@ -1282,10 +1373,89 @@ export function App() {
                 <span className="hidden sm:inline">Alt+T</span>
               </button>
 
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setHealthReadyOpen((v) => !v)}
+                  className="eden-card flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-xs"
+                  aria-label="Estado de servicios del sistema"
+                >
+                  <span
+                    className={
+                      healthReady?.status === 'ready'
+                        ? 'status-dot status-dot-ok'
+                        : 'status-dot status-dot-warn'
+                    }
+                  />
+                  <span className="font-semibold">
+                    {healthReady?.status === 'ready' ? 'Sistema listo' : 'Revisando servicios'}
+                  </span>
+                </button>
+                {healthReadyOpen && (
+                  <div
+                    className="eden-panel absolute top-11 right-0 z-[80] flex w-72 flex-col gap-1.5 rounded-2xl p-3 text-xs"
+                    style={{
+                      backdropFilter: 'blur(24px) saturate(215%)',
+                      boxShadow: '0 24px 52px -10px rgba(2, 8, 22, 0.36)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <strong>Estado de la plataforma</strong>
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0"
+                        style={{ color: 'var(--ink-secondary)' }}
+                        onClick={() => setHealthReadyOpen(false)}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Base de datos y rutas</span>
+                      <strong style={{ color: healthReady?.checks?.database?.healthy ? 'var(--accent-eden-ink)' : 'var(--status-warning)' }}>
+                        {healthReady?.checks?.database?.healthy
+                          ? `Listo (${healthReady.checks.database.routesCount ?? 22} rutas)`
+                          : 'Revisando'}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Avisos en tiempo real</span>
+                      <strong style={{ color: healthReady?.checks?.redisPubSub?.healthy ? 'var(--accent-eden-ink)' : 'var(--status-warning)' }}>
+                        {healthReady?.checks?.redisPubSub?.healthy ? 'Listo' : 'Revisando'}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Pases seguros QR</span>
+                      <strong style={{ color: healthReady?.checks?.cryptoEd25519AndVapid?.healthy ? 'var(--accent-eden-ink)' : 'var(--status-warning)' }}>
+                        {healthReady?.checks?.cryptoEd25519AndVapid?.healthy ? 'Listo' : 'Revisando'}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Protección de emergencias (60 s)</span>
+                      <strong style={{ color: healthReady?.checks?.sosWatchdog60s?.healthy ? 'var(--accent-eden-ink)' : 'var(--status-warning)' }}>
+                        {healthReady?.checks?.sosWatchdog60s?.healthy ? 'Activa' : 'Revisando'}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="eden-btn-secondary px-2.5 py-1 text-xs"
-                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                onClick={() => setConsoleSettingsOpen(true)}
+                aria-label="Ajustes rápidos"
+              >
+                <GearSix size={15} />
+              </button>
+
+              <button
+                type="button"
+                className="eden-btn-secondary px-2.5 py-1 text-xs"
+                onClick={() => {
+                  const next = theme === 'dark' ? 'light' : 'dark';
+                  setConsolePrefs((prev) => ({ ...prev, themePreference: next }));
+                }}
                 aria-label="Alternar tema"
               >
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
@@ -3141,6 +3311,138 @@ export function App() {
           }
         }}
       />
+
+      {consoleSettingsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajustes rápidos de consola"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConsoleSettingsOpen(false);
+          }}
+        >
+          <div className="eden-panel flex w-full max-w-[420px] flex-col gap-3 rounded-[26px] p-4 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="m-0 text-base font-extrabold">Ajustes Rápidos</h2>
+                <p className="m-0 mt-0.5 text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+                  Personaliza pantalla, lectura y avisos de la consola
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar ajustes rápidos"
+                className="eden-btn-secondary flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                onClick={() => setConsoleSettingsOpen(false)}
+              >
+                <X size={13} /> Listo
+              </button>
+            </div>
+
+            <div className="eden-card flex flex-col gap-2 rounded-2xl p-3">
+              <strong>Modo de color</strong>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['dark', 'Oscuro'],
+                    ['light', 'Claro'],
+                    ['auto', 'Automático'],
+                  ] as const
+                ).map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setConsolePrefs((p) => ({ ...p, themePreference: id }))}
+                    className={
+                      consolePrefs.themePreference === id
+                        ? 'eden-btn-primary rounded-xl py-2 text-xs font-bold'
+                        : 'eden-btn-secondary rounded-xl py-2 text-xs font-bold'
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="eden-card flex flex-col gap-2 rounded-2xl p-3">
+              <strong>Tamaño de las letras</strong>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['normal', 'Normal'],
+                    ['large', 'Grande'],
+                    ['xl', 'Muy grande'],
+                  ] as const
+                ).map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setConsolePrefs((p) => ({ ...p, fontScale: id }))}
+                    className={
+                      consolePrefs.fontScale === id
+                        ? 'eden-btn-primary rounded-xl py-2 text-xs font-bold'
+                        : 'eden-btn-secondary rounded-xl py-2 text-xs font-bold'
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="eden-card flex flex-col gap-2 rounded-2xl p-3">
+              <div className="flex items-center justify-between">
+                <span>Voz para alertas de emergencia</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        window.speechSynthesis?.cancel();
+                        const u = new SpeechSynthesisUtterance(
+                          'Alerta de prueba: todos los servicios del sistema están listos.',
+                        );
+                        u.lang = 'es-MX';
+                        window.speechSynthesis?.speak(u);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="eden-btn-secondary flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                  >
+                    <SpeakerHigh size={13} /> Probar voz
+                  </button>
+                  <input
+                    type="checkbox"
+                    checked={consolePrefs.voiceCriticalAlerts}
+                    onChange={(e) =>
+                      setConsolePrefs((p) => ({ ...p, voiceCriticalAlerts: e.target.checked }))
+                    }
+                  />
+                </div>
+              </div>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Contraste reforzado</span>
+                <input
+                  type="checkbox"
+                  checked={consolePrefs.highContrast}
+                  onChange={(e) => setConsolePrefs((p) => ({ ...p, highContrast: e.target.checked }))}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Ahorrar datos móviles</span>
+                <input
+                  type="checkbox"
+                  checked={consolePrefs.lowDataMode}
+                  onChange={(e) => setConsolePrefs((p) => ({ ...p, lowDataMode: e.target.checked }))}
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

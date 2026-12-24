@@ -38,6 +38,7 @@ export interface MobileSettingsModalProps {
   offlineMode: boolean;
   onToggleOfflineMode: () => void;
   onSyncNow: () => void;
+  onTestVoice: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -61,6 +62,7 @@ export function MobileSettingsModal({
   offlineMode,
   onToggleOfflineMode,
   onSyncNow,
+  onTestVoice,
   onNotify,
 }: MobileSettingsModalProps) {
   const [showAdvancedSupport, setShowAdvancedSupport] = useState(false);
@@ -440,6 +442,29 @@ export function MobileSettingsModal({
                 />
               </View>
 
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Probar voz"
+                onPress={onTestVoice}
+                style={[
+                  styles.smallActionPill,
+                  {
+                    alignSelf: 'flex-start',
+                    borderColor: accent.border,
+                    backgroundColor: accent.tintBg,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.choiceText,
+                    { color: surface.isLight ? accent.darkerHex : accent.lighterHex },
+                  ]}
+                >
+                  Probar voz
+                </Text>
+              </Pressable>
+
               <View style={styles.switchRow}>
                 <View style={styles.flex}>
                   <Text style={[styles.rowTitle, { color: surface.inkPrimary }]}>
@@ -584,8 +609,8 @@ export function MobileSettingsModal({
               >
                 <Text style={[styles.helperText, { color: surface.inkTertiary }]}>
                   {showAdvancedSupport
-                    ? 'Ocultar opciones de soporte técnico ▲'
-                    : 'Opciones avanzadas de soporte técnico ▼'}
+                    ? 'Ocultar opciones de soporte y conexión ▲'
+                    : 'Opciones de soporte y conexión ▼'}
                 </Text>
               </Pressable>
 
@@ -602,7 +627,7 @@ export function MobileSettingsModal({
                   <OpticalGlassInput
                     themeMode={themeMode}
                     fontScale={fontScale}
-                    placeholder="https://api.edenmovilidad.mx"
+                    placeholder="https://mi-conexion.edenmovilidad.mx"
                     value={apiBaseUrl}
                     onChangeText={onChangeApiBaseUrl}
                     autoCapitalize="none"

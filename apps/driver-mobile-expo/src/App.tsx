@@ -17,9 +17,9 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { DynamicQrMatrixSvg } from './components/DynamicQrMatrixSvg.tsx';
-import { EdomexLuminousMapCanvas } from './components/EdomexLuminousMapCanvas.tsx';
 import { MobileSettingsModal } from './components/MobileSettingsModal.tsx';
 import { MobileVehicleRender } from './components/MobileVehicleRender.tsx';
+import { RealStreetsMapView } from './components/RealStreetsMapView.tsx';
 import {
   OpticalGlassButton,
   OpticalGlassCard,
@@ -52,6 +52,7 @@ import {
   type MobileSqliteWalOutbox,
   openExpoSqliteOutbox,
 } from './services/sqliteOutbox.ts';
+import { speakMobileFriendly } from './services/voiceAnnouncer.ts';
 import {
   DEFAULT_MOBILE_SETTINGS,
   MOBILE_OPTICAL_GLASS,
@@ -317,6 +318,7 @@ export default function MobileRootApp() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const outboxRef = useRef<MobileSqliteWalOutbox | null>(null);
+  const settingsHydratedRef = useRef(false);
   const locCtrlRef = useRef<ShiftScopedLocationController | null>(null);
   const seqRef = useRef(1);
   const deviceIdRef = useRef('mob-edomex-init');
@@ -519,6 +521,19 @@ export default function MobileRootApp() {
     void (async () => {
       deviceIdRef.current = await getOrCreateSecureDeviceId();
       outboxRef.current = await openExpoSqliteOutbox();
+      if (!settingsHydratedRef.current) {
+        const savedSettings = outboxRef.current.loadSettings<Partial<MobileAppSettings>>();
+        if (savedSettings) {
+          setSettings((prev) => ({ ...prev, ...savedSettings }));
+        }
+        const savedContact = outboxRef.current.loadPrefValue('trustedContact');
+        if (savedContact) setTrustedContact(savedContact);
+        const savedPhone = outboxRef.current.loadPrefValue('trustedPhone');
+        if (savedPhone) setTrustedPhone(savedPhone);
+        const savedUrl = outboxRef.current.loadPrefValue('apiBaseUrl');
+        if (savedUrl) setApiBaseUrl(savedUrl);
+        settingsHydratedRef.current = true;
+      }
       setQueueDepth(outboxRef.current.getTelemetryDepth());
       setOfflineFaresPendingCount(outboxRef.current.listPendingOfflineFares().length);
 
@@ -590,6 +605,11 @@ export default function MobileRootApp() {
     setNotice(
       `Te avisaremos ${settings.alertMinutesBefore} min antes en ${originStop.name}`,
     );
+    if (settings.voiceAnnouncements) {
+      void speakMobileFriendly(
+        `Aviso activo. Tu ruta ${activeRoute.code} se acerca a ${originStop.name}. Te avisaremos ${settings.alertMinutesBefore} minutos antes.`,
+      );
+    }
     triggerHaptic('success');
   };
 
@@ -886,8 +906,8 @@ export default function MobileRootApp() {
       <View style={[styles.root, { backgroundColor: surface.canvasBg }]}>
         <StatusBar style={surface.isLight ? 'dark' : 'light'} />
 
-        {/* MAPA INTERACTIVO 100% LIBRE AL TACTO (ARRASTRE 1 DEDO + PELLIZCO 2 DEDOS + DOBLE TOQUE) */}
-        <EdomexLuminousMapCanvas
+        {/* MAPA DE CALLES REALES 60 FPS (MAPLIBRE) CON FALLBACK AUTOMÁTICO SIN INTERNET */}
+        <RealStreetsMapView
           activeRoute={activeRoute}
           accentHex={accent.hex}
           direction={direction}
@@ -900,6 +920,21 @@ export default function MobileRootApp() {
           showLiveVehicles={settings.showLiveUnitsOnMap}
           showSecondaryStreets={settings.showSecondaryStreets}
           reducedMotion={settings.reducedMotion}
+          offlineMode={offlineMode}
+          lowDataSaver={settings.lowDataSaver}
+          onSelectStopFromMap={(stopId) => {
+            const foundIdx = allStops.findIndex((s) => s.stopId === stopId);
+            if (foundIdx >= 0) {
+              setDestIdx(foundIdx);
+              setNotice(`Destino elegido: ${allStops[foundIdx]!.name}`);
+              if (settings.voiceAnnouncements) {
+                void speakMobileFriendly(`Destino elegido: ${allStops[foundIdx]!.name}`);
+              }
+            }
+          }}
+          onSelectRouteFromMap={(nextRouteId) => {
+            syncRouteEndpoints(nextRouteId);
+          }}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
@@ -2422,7 +2457,10 @@ export default function MobileRootApp() {
           visible={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           settings={settings}
-          onChangeSettings={setSettings}
+          onChangeSettings={(next) => {
+            setSettings(next);
+            outboxRef.current?.saveSettings(next);
+          }}
           themeMode={effectiveThemeMode}
           accent={accent}
           currentOriginInfo={{
@@ -2436,17 +2474,32 @@ export default function MobileRootApp() {
             routeId: activeRoute.id,
           }}
           trustedContact={trustedContact}
-          onChangeTrustedContact={setTrustedContact}
+          onChangeTrustedContact={(v) => {
+            setTrustedContact(v);
+            outboxRef.current?.savePrefValue('trustedContact', v);
+          }}
           trustedPhone={trustedPhone}
-          onChangeTrustedPhone={setTrustedPhone}
+          onChangeTrustedPhone={(v) => {
+            setTrustedPhone(v);
+            outboxRef.current?.savePrefValue('trustedPhone', v);
+          }}
           apiBaseUrl={apiBaseUrl}
-          onChangeApiBaseUrl={setApiBaseUrl}
+          onChangeApiBaseUrl={(v) => {
+            setApiBaseUrl(v);
+            outboxRef.current?.savePrefValue('apiBaseUrl', v);
+          }}
           connectionStatusHuman={connectionStatusHuman}
           pendingSyncCount={queueDepth + offlineFaresPendingCount}
           offlineMode={offlineMode}
           onToggleOfflineMode={() => setOfflineMode((v) => !v)}
           onSyncNow={() => {
             void handleSyncServerNow();
+          }}
+          onTestVoice={() => {
+            void speakMobileFriendly(
+              `Tu transporte ${activeRoute.code} llega en ${settings.alertMinutesBefore} minutos a ${originStop.name}.`,
+            );
+            setNotice('Reproduciendo aviso de prueba en español');
           }}
           onNotify={(msg) => setNotice(msg)}
         />
