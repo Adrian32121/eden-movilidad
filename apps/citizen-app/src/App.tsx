@@ -297,7 +297,20 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme === 'night' ? 'night' : 'solar');
     saveThemeMode(theme);
-  }, [theme]);
+    try {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) {
+        meta.setAttribute('content', prefs.themePreference === 'auto' ? 'light dark' : theme === 'night' ? 'dark' : 'light');
+      }
+      if (prefs.themePreference === 'auto') {
+        localStorage.removeItem('eden_color_scheme');
+      } else {
+        localStorage.setItem('eden_color_scheme', theme === 'night' ? 'dark' : 'light');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [theme, prefs.themePreference]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-font-scale', prefs.fontScale ?? 'normal');

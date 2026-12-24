@@ -119,6 +119,22 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+[data-font-scale='large'] {
+  font-size: 15px;
+}
+
+[data-font-scale='xl'] {
+  font-size: 16.5px;
+}
+
+[data-high-contrast='true'] {
+  --border-strong: rgba(255, 255, 255, 0.42);
+}
+
+[data-theme='light'][data-high-contrast='true'] {
+  --border-strong: rgba(7, 13, 22, 0.36);
+}
+
 h1,
 h2,
 h3 {

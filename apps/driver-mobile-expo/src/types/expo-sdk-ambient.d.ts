@@ -210,6 +210,46 @@ declare module 'expo-sqlite' {
   export function openDatabaseSync(databaseName: string): SQLiteDatabase;
 }
 
+declare module 'react-native-webview' {
+  export interface WebViewMessageEvent {
+    nativeEvent: {
+      data: string;
+    };
+  }
+  export interface WebViewProps {
+    source: { html: string; baseUrl?: string } | { uri: string };
+    style?: import('react-native').StyleProp<import('react-native').ViewStyle>;
+    originWhitelist?: string[];
+    javaScriptEnabled?: boolean;
+    domStorageEnabled?: boolean;
+    mixedContentMode?: 'never' | 'always' | 'compatibility';
+    androidLayerType?: 'none' | 'software' | 'hardware';
+    overScrollMode?: 'always' | 'content' | 'never';
+    bounces?: boolean;
+    scrollEnabled?: boolean;
+    onMessage?: (event: WebViewMessageEvent) => void;
+    onError?: () => void;
+    onHttpError?: () => void;
+    injectedJavaScript?: string;
+    ref?: import('react').Ref<{ injectJavaScript: (script: string) => void }>;
+  }
+  export const WebView: import('react').ComponentType<WebViewProps>;
+}
+
+declare module 'expo-speech' {
+  export interface SpeechOptions {
+    language?: string;
+    pitch?: number;
+    rate?: number;
+    volume?: number;
+    onDone?: () => void;
+    onError?: (err: unknown) => void;
+  }
+  export function speak(text: string, options?: SpeechOptions): void;
+  export function stop(): Promise<void>;
+  export function isSpeakingAsync(): Promise<boolean>;
+}
+
 declare module 'react-native-maps' {
   export interface Region {
     latitude: number;

@@ -14,6 +14,7 @@ import {
   Wheelchair,
   X,
 } from '@phosphor-icons/react';
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { DEFAULT_PREFERENCES } from '../lib/storage.ts';
 import type {
@@ -54,6 +55,15 @@ export function CitizenSettingsModal({
   onTestVoice,
   onNotify,
 }: CitizenSettingsModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const patch = (partial: Partial<CitizenPreferences>) => {

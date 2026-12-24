@@ -352,3 +352,61 @@ describe('Fase 8B — Color Dinámico por Ruta, Web Push Service Worker y Humani
     expect(sw).toContain('showNotification');
   });
 });
+
+describe('Fase 9B — Persistencia SQLite de Ajustes, Mapa de Calles Reales 60 FPS y Voz en Español', () => {
+  it('persiste y recupera MobileAppSettings y preferencias en la tabla app_user_settings de SQLite WAL', () => {
+    const sqlite = new DatabaseSync(':memory:');
+    const outbox = new MobileSqliteWalOutbox(createNodeSqliteDriver(sqlite));
+
+    expect(outbox.loadSettings()).toBeNull();
+    outbox.saveSettings({
+      themePreference: 'LIGHT',
+      fontScaleChoice: 'LARGE',
+      alertMinutesBefore: 5,
+      voiceAnnouncements: true,
+      homePlace: { label: 'Mi Casa', stopId: 'st-home', stopName: 'Ciudad Azteca', routeId: 'route-mxb-l1' },
+    });
+    const restored = outbox.loadSettings<{
+      themePreference: string;
+      fontScaleChoice: string;
+      alertMinutesBefore: number;
+      homePlace: { stopName: string };
+    }>();
+    expect(restored).not.toBeNull();
+    expect(restored!.themePreference).toBe('LIGHT');
+    expect(restored!.fontScaleChoice).toBe('LARGE');
+    expect(restored!.alertMinutesBefore).toBe(5);
+    expect(restored!.homePlace.stopName).toBe('Ciudad Azteca');
+
+    outbox.savePrefValue('trustedContact', 'Mamá');
+    outbox.savePrefValue('trustedPhone', '5512345678');
+    expect(outbox.loadPrefValue('trustedContact')).toBe('Mamá');
+    expect(outbox.loadPrefValue('trustedPhone')).toBe('5512345678');
+    sqlite.close();
+  });
+
+  it('integra RealStreetsMapView (MapLibre oscuro/claro + fallback offline EdomexLuminousMapCanvas) y botón Probar voz', () => {
+    const mapSrc = readFileSync(
+      resolve(process.cwd(), 'apps/driver-mobile-expo/src/components/RealStreetsMapView.tsx'),
+      'utf8',
+    );
+    expect(mapSrc).toContain('dark-matter-gl-style');
+    expect(mapSrc).toContain('positron-gl-style');
+    expect(mapSrc).toContain('EdomexLuminousMapCanvas');
+    expect(mapSrc).toContain('STOP_TAPPED');
+    expect(mapSrc).toContain('ROUTE_TAPPED');
+
+    const settingsSrc = readFileSync(
+      resolve(process.cwd(), 'apps/driver-mobile-expo/src/components/MobileSettingsModal.tsx'),
+      'utf8',
+    );
+    expect(settingsSrc).toContain('Probar voz');
+    expect(settingsSrc).toContain('onTestVoice');
+
+    const voiceSrc = readFileSync(
+      resolve(process.cwd(), 'apps/driver-mobile-expo/src/services/voiceAnnouncer.ts'),
+      'utf8',
+    );
+    expect(voiceSrc).toContain("import('expo-speech')");
+  });
+});

@@ -65,6 +65,12 @@ export class MobileSqliteWalOutbox {
         payload_json TEXT NOT NULL,
         created_at_ms INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS app_user_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at_ms INTEGER NOT NULL
+      );
     `);
   }
 
@@ -168,6 +174,50 @@ export class MobileSqliteWalOutbox {
     this.db.runSync(`DELETE FROM offline_fare_outbox WHERE idempotency_key = ?`, [
       idempotencyKey,
     ]);
+  }
+
+  public saveSettings<T>(settings: T): void {
+    this.db.runSync(
+      `INSERT INTO app_user_settings (key, value_json, updated_at_ms)
+       VALUES ('__mobile_app_settings__', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms`,
+      [JSON.stringify(settings), Date.now()],
+    );
+  }
+
+  public loadSettings<T>(): T | null {
+    const row = this.db.getFirstSync<{ value_json: string }>(
+      `SELECT value_json FROM app_user_settings WHERE key = '__mobile_app_settings__'`,
+    );
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value_json) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  public savePrefValue(key: string, value: string): void {
+    this.db.runSync(
+      `INSERT INTO app_user_settings (key, value_json, updated_at_ms)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms`,
+      [key, JSON.stringify(value), Date.now()],
+    );
+  }
+
+  public loadPrefValue(key: string): string | null {
+    const row = this.db.getFirstSync<{ value_json: string }>(
+      `SELECT value_json FROM app_user_settings WHERE key = ?`,
+      [key],
+    );
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value_json);
+      return typeof parsed === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
   }
 }
 

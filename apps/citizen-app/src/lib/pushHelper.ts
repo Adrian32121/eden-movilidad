@@ -113,8 +113,8 @@ export async function subscribeArrivalWebPush(params: {
         subscriptionId: data.subscription?.id,
         message:
           mode === 'LIVE_VAPID_SW'
-            ? `Alerta Web Push activa: ${params.routeCode} <= ${thresholdMinutes} min en ${params.stopName}.`
-            : `Alerta VAPID registrada: ${params.routeCode} <= ${thresholdMinutes} min en ${params.stopName}.`,
+            ? `Listo, te avisaremos ${thresholdMinutes} min antes en ${params.stopName}.`
+            : `Aviso activo: te diremos ${thresholdMinutes} min antes en ${params.stopName}.`,
       };
     }
   } catch {
@@ -124,6 +124,6 @@ export async function subscribeArrivalWebPush(params: {
   return {
     subscribed: true,
     mode: 'LOCAL_ONLY',
-    message: `Alerta local activa: ${params.routeCode} <= ${thresholdMinutes} min en ${params.stopName}.`,
+    message: `Aviso guardado: te diremos ${thresholdMinutes} min antes en ${params.stopName}.`,
   };
 }

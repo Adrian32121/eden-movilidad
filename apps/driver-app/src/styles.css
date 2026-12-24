@@ -102,6 +102,22 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+[data-font-scale="large"] {
+  font-size: 112%;
+}
+
+[data-font-scale="xl"] {
+  font-size: 122%;
+}
+
+[data-high-contrast="true"] {
+  --border-strong: rgba(255, 255, 255, 0.42);
+}
+
+[data-theme="light"][data-high-contrast="true"] {
+  --border-strong: rgba(7, 13, 22, 0.36);
+}
+
 h1,
 h2,
 h3 {

@@ -9,6 +9,7 @@ import {
   CloudSlash,
   Compass,
   Gavel,
+  GearSix,
   Lightning,
   Moon,
   NavigationArrow,
@@ -40,6 +41,11 @@ import {
   VehicleStudioRender,
 } from '@eden/ui-3d-fleet';
 import { DriverMap, type DriverPositionMarker } from './components/DriverMap.tsx';
+import {
+  DEFAULT_DRIVER_SETTINGS,
+  type DriverQuickSettings,
+  DriverQuickSettingsModal,
+} from './components/DriverQuickSettingsModal.tsx';
 import {
   CABIN_OPERATOR_PRESETS,
   type CabinOperatorPreset,
@@ -75,6 +81,16 @@ type CabinTab = 'routes' | 'validator' | 'trust' | 'telemetry';
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [driverSettings, setDriverSettings] = useState<DriverQuickSettings>(() => {
+    try {
+      const raw = localStorage.getItem('eden_driver_quick_settings');
+      if (raw) return { ...DEFAULT_DRIVER_SETTINGS, ...(JSON.parse(raw) as Partial<DriverQuickSettings>) };
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_DRIVER_SETTINGS;
+  });
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [activePreset, setActivePreset] = useState<CabinOperatorPreset>(CABIN_OPERATOR_PRESETS[0]!);
@@ -146,6 +162,38 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font-scale', driverSettings.fontScale);
+    document.documentElement.setAttribute(
+      'data-high-contrast',
+      driverSettings.highContrastSun ? 'true' : 'false',
+    );
+    try {
+      localStorage.setItem('eden_driver_quick_settings', JSON.stringify(driverSettings));
+    } catch {
+      // ignore storage errors
+    }
+    if (driverSettings.themePreference === 'light') setTheme('light');
+    else if (driverSettings.themePreference === 'dark') setTheme('dark');
+    else {
+      const hr = new Date().getHours();
+      setTheme(hr >= 7 && hr < 19 ? 'light' : 'dark');
+    }
+  }, [driverSettings]);
+
+  const speakDriverFriendly = useCallback((text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'es-MX';
+      u.rate = 0.98;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore unsupported TTS
+    }
+  }, []);
 
   const selectedRoute = useMemo(
     () => routes.find((r) => r.id === selectedRouteId) ?? routes[0] ?? null,
@@ -234,7 +282,7 @@ export function App() {
         setSelectedVehicleId(preset.defaultVehicleId);
         setSelectedRouteId(preset.defaultRouteId);
         setStatusBanner(
-          `Modo Cabina Local Resiliente activo (${preset.fallbackUser.fullName}). Los puntos se guardarán en Store-and-Forward.`,
+          `Modo local sin internet (${preset.fallbackUser.fullName}). Tus viajes se guardan en el equipo.`,
         );
       }
     },
@@ -245,12 +293,61 @@ export function App() {
     void loginWithPreset(CABIN_OPERATOR_PRESETS[0]!);
   }, []);
 
-  // Drenado idempotente de cola Store-and-Forward usando protocolo compacto (~72% ahorro de datos)
+  // Enviar pasajes guardados sin señal en un solo lote (POST /api/v1/payments/validate/batch)
+  const drainOfflineFaresBatch = useCallback(async () => {
+    if (simulateOffline || !token) return;
+    const offlineFares = loadPendingOfflineFares();
+    if (offlineFares.length === 0) {
+      setPendingOfflineFaresCount(0);
+      return;
+    }
+    try {
+      const res = await apiFetch<{
+        summary?: {
+          settledCount: number;
+          duplicateIdempotentCount: number;
+          rejectedReplayCount: number;
+          rejectedSignatureCount: number;
+        };
+      }>('/api/v1/payments/validate/batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          batchIdempotencyKey: `web-cabin-batch-${Date.now()}`,
+          deviceId,
+          vehicleId: selectedVehicleId,
+          items: offlineFares.map((item) => ({
+            idempotencyKey: item.idempotencyKey,
+            mediaType: item.mediaType,
+            qrPayloadOrCardUid: item.qrPayloadOrCardUid,
+            routeId: item.routeId,
+            vehicleId: item.vehicleId,
+            shiftId: item.shiftId,
+            fareMinorMxn: item.fareMinorMxn,
+            capturedAtIso: item.capturedAt,
+            validatedOffline: true,
+          })),
+        }),
+      });
+      const settled = res.summary?.settledCount ?? offlineFares.length;
+      savePendingOfflineFares([]);
+      setPendingOfflineFaresCount(0);
+      setStatusBanner(
+        settled === 1
+          ? 'Se envió 1 pasaje cobrado sin señal.'
+          : `Se enviaron ${settled} pasajes cobrados sin señal.`,
+      );
+    } catch {
+      // Mantiene los cobros seguros hasta que vuelva la señal
+    }
+  }, [apiFetch, deviceId, selectedVehicleId, simulateOffline, token]);
+
+  // Drenado idempotente al recuperar conexión
   const flushTelemetryOutbox = useCallback(async () => {
     if (simulateOffline || !token || flushLockRef.current) return;
     const allRecords = loadTelemetryOutbox();
     if (allRecords.length === 0) {
       setOutboxDepth(0);
+      await drainOfflineFaresBatch();
       return;
     }
 
@@ -287,29 +384,13 @@ export function App() {
       });
       setBwStats(updatedStats);
 
-      // Si también hay validaciones de pasaje QR/NFC capturadas offline, conciliarlas automáticamente
-      const offlineFares = loadPendingOfflineFares();
-      if (offlineFares.length > 0) {
-        const rest: typeof offlineFares = [];
-        for (const item of offlineFares) {
-          try {
-            await apiFetch('/api/v1/payments/validate', {
-              method: 'POST',
-              body: JSON.stringify({ ...item, validatedOffline: true }),
-            });
-          } catch {
-            rest.push(item);
-          }
-        }
-        savePendingOfflineFares(rest);
-        setPendingOfflineFaresCount(rest.length);
-      }
+      await drainOfflineFaresBatch();
     } catch {
-      // Permanece en cola local persistente para reintento con backoff
+      // Permanece guardado en el equipo para reintento automático
     } finally {
       flushLockRef.current = false;
     }
-  }, [apiFetch, deviceId, simulateOffline, token]);
+  }, [apiFetch, deviceId, drainOfflineFaresBatch, simulateOffline, token]);
 
   // Al recuperar red tras "Tramo Sin Red", drenar inmediatamente toda la cola Store-and-Forward
   useEffect(() => {
@@ -585,7 +666,7 @@ export function App() {
         : qrInput.trim());
 
     if (!payload) {
-      setErrorBanner('Pegue un pase dinámico EDENQR1 generado en la App Ciudadana o use NFC.');
+      setErrorBanner('Pega o escanea el pase del pasajero o usa tarjeta.');
       return;
     }
 
@@ -797,7 +878,19 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onClick={() => setQuickSettingsOpen(true)}
+              className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
+              aria-label="Ajustes rápidos"
+            >
+              <GearSix size={17} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const nextMode = theme === 'dark' ? 'light' : 'dark';
+                setDriverSettings((prev) => ({ ...prev, themePreference: nextMode }));
+              }}
               className="cabin-btn cabin-elevated flex cursor-pointer items-center justify-center rounded-xl px-2.5"
               aria-label="Tema"
             >
@@ -863,7 +956,7 @@ export function App() {
                 >
                   {driverPos?.isOffRoute
                     ? `● Desvío ${Math.round(guidance?.offRouteDistanceM ?? 180)}m`
-                    : '● En corredor'}
+                    : '● En ruta'}
                 </span>
               </div>
 
@@ -1009,8 +1102,8 @@ export function App() {
                         )
                       }
                     >
-                      <option value="CONTROLLED_ROUTE_TEST">Corredor OSRM</option>
-                      <option value="HARDWARE_GNSS">Antena GNSS</option>
+                      <option value="CONTROLLED_ROUTE_TEST">Ruta de prueba</option>
+                      <option value="HARDWARE_GNSS">Ubicación del teléfono</option>
                     </select>
                   </div>
 
@@ -1175,9 +1268,9 @@ export function App() {
                 {activeTab === 'validator' && (
                   <div className="cabin-elevated flex flex-col gap-2 rounded-2xl p-3">
                     <input
-                      aria-label="Código QR EDENQR1"
+                      aria-label="Pase QR del pasajero"
                       className="cabin-input px-3 py-2 font-mono-tabular text-xs"
-                      placeholder="Código EDENQR1..."
+                      placeholder="Pega o escanea el pase del pasajero..."
                       value={qrInput}
                       onChange={(e) => setQrInput(e.target.value)}
                     />
@@ -1199,8 +1292,16 @@ export function App() {
                       </button>
                     </div>
                     {pendingOfflineFaresCount > 0 && (
-                      <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--status-warning)' }}>
-                        En cola sin red: {pendingOfflineFaresCount}
+                      <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--status-warning)' }}>
+                        <span>Pasajes guardados sin señal: {pendingOfflineFaresCount}</span>
+                        <button
+                          type="button"
+                          onClick={() => void drainOfflineFaresBatch()}
+                          className="cabin-btn cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
+                          style={{ backgroundColor: 'var(--accent-eden)' }}
+                        >
+                          Enviar ({pendingOfflineFaresCount})
+                        </button>
                       </div>
                     )}
                     {lastFareReceipt && (
@@ -1330,10 +1431,22 @@ export function App() {
           <strong>{selectedRoute.code}</strong>
           <span>{selectedVariant.headsign}</span>
           <span className="font-mono-tabular" style={{ color: 'var(--ink-secondary)' }}>
-            · {selectedVariant.stops.length} paradas · {(selectedVariant.totalLengthM / 1000).toFixed(1)} km OSRM
+            · {selectedVariant.stops.length} paradas · {(selectedVariant.totalLengthM / 1000).toFixed(1)} km
           </span>
         </div>
       )}
+
+      <DriverQuickSettingsModal
+        open={quickSettingsOpen}
+        onClose={() => setQuickSettingsOpen(false)}
+        settings={driverSettings}
+        onChange={setDriverSettings}
+        onTestVoice={() =>
+          speakDriverFriendly(
+            `Siguiente parada en ${selectedRoute?.code ?? 'tu ruta'}: ${guidance?.nextStop?.name ?? selectedVariant?.headsign ?? 'estación cercana'}.`,
+          )
+        }
+      />
     </div>
   );
 }
